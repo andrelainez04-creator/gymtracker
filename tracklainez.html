@@ -279,7 +279,7 @@ const LB = 2.2046226218;                 // libras que hay en 1 kg
 const LIM = { kg:1000, reps:100, series:10, nombre:60, archivo:5*1024*1024 };
 
 /* Crea un diccionario SIN prototipo. Así una clave maliciosa como
-   "__proto__" o "constructor" en un respaldo no puede afectar al programa. */
+   "__proto__" o "constructor" en un archivo importado no puede afectar al programa. */
 const dic = () => Object.create(null);
 
 /* Estado inicial. Los ejercicios repetidos usan el MISMO id en varias
@@ -303,7 +303,7 @@ function estadoFabrica(){
   rutinas.LB = pierna();
   const d = (gym, ma="none") => ({ gym, ma });
   return {
-    v:1, unidad:"kg", paso:{ kg:2.5, lb:5 }, metaReps:10, respaldo:null,
+    v:1, unidad:"kg", paso:{ kg:2.5, lb:5 }, metaReps:10,
     unidos:true,           // los ejercicios duplicados ya se unieron (ver unirDuplicados)
     inicio:"2027-01-04",   // día en que arranca el plan (null = sin fecha)
     ejercicios, rutinas,
@@ -395,9 +395,9 @@ function sanear(x){
   if (!obj(x) || x.v!==1 || !obj(x.ejercicios) || !obj(x.rutinas) || !Array.isArray(x.planes)) throw new Error("formato");
   const num = (n,min,max) => typeof n==="number" && Number.isFinite(n) && n>=min && n<=max;
   const base = estadoFabrica(), tope = sumar(hoy(),1);
-  const s = { v:1, unidos:true, unidad:x.unidad==="lb"?"lb":"kg", paso:{...base.paso}, metaReps:base.metaReps, respaldo:fechaValida(x.respaldo)?x.respaldo:null,
+  const s = { v:1, unidos:true, unidad:x.unidad==="lb"?"lb":"kg", paso:{...base.paso}, metaReps:base.metaReps,
               ejercicios:dic(), rutinas:dic(), planes:[], dias:dic(), registros:dic() };
-  // Los respaldos viejos no traen fecha de inicio: se usa la de fábrica
+  // Las copias viejas no traen fecha de inicio: se usa la de fábrica
   s.inicio = x.inicio===null || fechaValida(x.inicio) ? x.inicio : base.inicio;
   for (const u of ["kg","lb"]) if (obj(x.paso) && num(x.paso[u],0.25,50)) s.paso[u] = x.paso[u];
   if (Number.isInteger(x.metaReps) && num(x.metaReps,1,50)) s.metaReps = x.metaReps;
@@ -455,12 +455,12 @@ function cargar(){
     // Datos dañados: se apartan en otra clave en vez de perderlos
     try { localStorage.setItem(CLAVE+":dañado", crudo); } catch {}
     olvidarVersion();                    // si hay nube, se recuperan de ahí
-    avisoInicio = leerSesion() ? "Tus datos estaban dañados. Se recuperan de la nube." : "Tus datos estaban dañados. Importa tu último respaldo.";
+    avisoInicio = leerSesion() ? "Tus datos estaban dañados. Se recuperan de la nube." : "Tus datos estaban dañados. Entra a la nube o importa una copia.";
     return estadoFabrica();
   }
 }
 let sinGuardar = false;                  // true mientras el navegador rechace guardar
-const ERROR_GUARDAR = "No se pudo guardar. Exporta un respaldo ahora.";
+const ERROR_GUARDAR = "No se pudo guardar. Exporta una copia en Ajustes.";
 /* Devuelve true si se guardó. Cualquier cambio nuevo cancela el "Deshacer"
    pendiente: así deshacer nunca borra algo que registraste después. */
 function guardar(){
@@ -509,15 +509,6 @@ function editarPlan(cambio){
   let p = E.planes[E.planes.length-1];
   if (p.desde<hoy()) E.planes.push(p = { desde:hoy(), semana:p.semana.map(d => ({...d})) });
   cambio(p.semana);
-}
-
-/* ¿Toca respaldar? Sí, si hay datos y pasaron 7 días o más desde el último
-   respaldo (o desde tu primer registro, si nunca has exportado). */
-function tocaRespaldo(){
-  const ses = leerSesion();              // con la nube al día no hace falta avisar
-  if (ses && !ses.caducada && ses.hora && Date.now()-ses.hora < 7*864e5) return false;
-  const fechas = [...Object.keys(E.dias), ...Object.values(E.registros).flatMap(r => Object.keys(r))].sort();
-  return fechas.length>0 && sumar(E.respaldo || fechas[0], 7)<=hoy();
 }
 
 /* RACHAS. Cada día vale: 1 = suma, 0 = no afecta, -1 = corta.
@@ -629,7 +620,8 @@ const resumenDia = k => { const d = E.dias[k] || {}, l = Object.keys(ACT).filter
 const VISTAS = {
   hoy(){
     const k = diaSel, esHoy = k===hoy(), f = fecha(k), plan = planDe(k), toca = tocaEn(plan), d = E.dias[k] || {};
-    const lun = lunesDe(k);
+    const lun = lunesDe(k), aviso = esHoy ? avisoNube() : null;
+    avisoPintado = esHoy ? JSON.stringify(aviso) : null;
     const enBarra = Object.keys(ACT).filter(a => a==="cal" || (a==="gym" && toca.includes(a)) || d[a]);
     const metas = enBarra.filter(a => ACT[a].disciplina);     // solo esto cuenta para "2/2"
     // Antes de empezar: cuenta regresiva y los discos que tocarán el primer día
@@ -652,13 +644,9 @@ const VISTAS = {
         return `<button class="dia ${x===hoy()?"hoy":""}" data-a="dia" data-k="${x}" data-f="d${x}" aria-pressed="${x===k}" ${x>hoy()?"disabled":""} aria-label="${DIAS[i]} ${fecha(x).getDate()}: ${resumenDia(x)}">${l}${mini(x)}</button>`; }).join("")}
     </div>
 
-    ${esHoy && nubeLista() && leerSesion()?.caducada ? `<div class="panel flex items-center gap-3 mt-4" style="padding:12px 12px 12px 16px">
-      <div class="flex-1 min-w-0"><div class="font-semibold leading-tight">Nube desconectada</div><div class="gris text-sm leading-snug">Vuelve a entrar</div></div>
-      <button class="btn" data-a="tab" data-v="ajustes" data-f="reentrar">Entrar</button></div>` : esHoy && nubeLista() && leerSesion()?.conflicto ? `<div class="panel flex items-center gap-3 mt-4" style="padding:12px 12px 12px 16px">
-      <div class="flex-1 min-w-0"><div class="font-semibold leading-tight">Datos distintos en la nube</div><div class="gris text-sm leading-snug">No se está subiendo</div></div>
-      <button class="btn" data-a="sincronizar" data-f="elegir">Elegir</button></div>` : esHoy && tocaRespaldo() ? `<div class="panel flex items-center gap-3 mt-4" style="padding:12px 12px 12px 16px">
-      <div class="flex-1 min-w-0"><div class="font-semibold leading-tight">Toca respaldar</div><div class="gris text-sm leading-snug">${E.respaldo ? "Último: "+corta(E.respaldo) : "Aún no tienes respaldo"}</div></div>
-      <button class="btn" data-a="exportar" data-f="resp">Respaldar</button></div>` : ""}
+    ${aviso ? `<div class="panel flex items-center gap-3 mt-4" style="padding:12px 12px 12px 16px">
+      <div class="flex-1 min-w-0"><div class="font-semibold leading-tight">${aviso.titulo}</div><div class="gris text-sm leading-snug">${aviso.texto}</div></div>
+      <button class="btn" data-a="${aviso.accion}" data-v="ajustes" data-f="nubeHoy">${aviso.boton}</button></div>` : ""}
     <div class="barra" role="img" aria-label="${espera ? `${faltan===1 ? "Falta" : "Faltan"} ${plural(faltan,"día","días")} para empezar` : `${puestos} de ${metas.length} cumplidos`}">
       ${enBarra.map(a => `<div class="disco ${d[a]===true?"si":d[a]===false?"no":"falta"} ${recien===a?"entra":""}" style="--c:${ACT[a].color};--h:${ACT[a].h}px"><span>${ACT[a].corto}</span></div>`).join("")}
       <div class="conteo"><span class="ancha num" style="font-size:38px">${espera ? faltan : puestos+"/"+metas.length}</span>
@@ -816,19 +804,18 @@ const VISTAS = {
       <div class="grid grid-cols-2 gap-2">${Object.entries(RUTINAS).map(([r,n]) => `<button class="btn flex-col" style="min-height:72px;gap:2px" data-a="rutina" data-r="${r}">${n}<span class="gris text-sm font-normal">${plural(E.rutinas[r].length,"ejercicio","ejercicios")}</span></button>`).join("")}</div>
     </section>
     ${nubeHTML()}
-    <section class="bloque"><h2 class="mb-1">Respaldo</h2>
-      <p class="gris text-sm mb-3">${E.respaldo ? "Último respaldo: "+corta(E.respaldo)+"." : "Todavía no has exportado un respaldo."}${leerSesion() ? "" : " Tus datos solo existen en este navegador."}</p>
-      <div class="grid grid-cols-2 gap-2"><button class="btn" data-a="exportar">Exportar JSON</button><button class="btn" data-a="importar">Importar JSON</button></div>
-      <input type="file" id="archivo" accept=".json,application/json" hidden data-cambio="archivo">
-    </section>
-    <section class="bloque"><h2 class="mb-1">Instalar en el celular</h2>
-      <p class="text-sm mb-2">Instala primero y registra después: en iPhone, la app instalada guarda sus datos aparte de Safari.</p>
-      <p class="gris text-sm"><b>iPhone:</b> abre la página en Safari, toca Compartir y luego "Agregar a inicio".<br><b>Android:</b> en Chrome, menú ⋮ y "Agregar a pantalla principal".</p>
-    </section>
-    <section class="bloque"><h2 class="mb-1">Borrar registros</h2>
+    <details class="bloque" ${masOpciones ? "open" : ""} data-mas><summary>Más opciones</summary>
+      <h2 class="h2 mb-1 mt-2">Copia manual</h2>
+      <p class="gris text-sm mb-3">Un archivo con todos tus datos, por si quieres guardarlo aparte.</p>
+      <div class="grid grid-cols-2 gap-2"><button class="btn" data-a="exportar">Exportar</button><button class="btn" data-a="importar">Importar</button></div>
+      <h2 class="h2 mb-1 mt-8">Borrar registros</h2>
       <p class="gris text-sm mb-3">Borra ${plural(nd,"día marcado","días marcados")} y todos los pesos. Conserva tus rutinas y tu semana.</p>
       <button class="btn peligro lleno" data-a="borrarTodo">Borrar todos mis registros</button>
-    </section>`;
+    </details>
+    <input type="file" id="archivo" accept=".json,application/json" hidden data-cambio="archivo">
+    ${instalada() ? "" : `<section class="bloque"><h2 class="mb-1">Instalar en el celular</h2>
+      <p class="gris text-sm"><b>iPhone:</b> abre la página en Safari, toca Compartir y luego "Agregar a inicio".<br><b>Android:</b> en Chrome, menú ⋮ y "Agregar a pantalla principal".</p>
+    </section>`}`;
   },
 
   rutina(){
@@ -853,6 +840,11 @@ const VISTAS = {
     <button class="btn pri lleno mt-4" data-a="agregarEj">Agregar ejercicio</button>`;
   }
 };
+
+// ¿Se abrió desde el icono? Entonces sobran las instrucciones para instalarla
+const instalada = () => navigator.standalone===true || matchMedia("(display-mode: standalone)").matches;
+let masOpciones = false;                 // recuerda si "Más opciones" estaba abierto
+document.addEventListener("toggle", e => { if (e.target.matches?.("[data-mas]")) masOpciones = e.target.open; }, true);
 
 /* --- Piezas reutilizables --- */
 function cintaHTML(tipo, texto, uno=texto){
@@ -1009,7 +1001,7 @@ addEventListener("load", () => { if (ruta.v==="progreso" && !grafica) pintar(); 
 const NUBE = { apiKey:"AIzaSyDIiMC_4-kLqtRiJ3mQFEL-VoX1qlVkorY", projectId:"tracklainez" };   // vacío = nube apagada
 const nubeLista = () => !!(NUBE.apiKey && NUBE.projectId);
 
-/* La sesión vive en otra clave, así nunca viaja en un respaldo exportado.
+/* La sesión vive en otra clave, así nunca viaja en una copia exportada.
    { correo, uid, refresh, version, pendiente, hora, copia, caducada, enviado, conflicto }
      refresh   = permiso para renovar la sesión sin pedir la contraseña
      version   = versión de la nube que ya tiene este teléfono
@@ -1116,8 +1108,8 @@ async function guardarCopia(uid, nombre, datos){
   if (!d.updateTime) throw raro();               // sin confirmación no se da por guardada
 }
 
-// Texto comparable: mismas claves en el mismo orden. Ignora la fecha del último respaldo
-const canon = s => JSON.stringify(s, (k,v) => k==="respaldo" ? undefined : v && typeof v==="object" && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(c => [c,v[c]])) : v);
+// Texto comparable: mismas claves en el mismo orden
+const canon = s => JSON.stringify(s, (k,v) => v && typeof v==="object" && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(c => [c,v[c]])) : v);
 /* ¿Está como recién instalada? Sin registros y TAMBIÉN con rutinas, semana y
    ajustes de fábrica: así un plan que ya armaste nunca se pisa sin preguntar. */
 function vacio(s){
@@ -1180,13 +1172,14 @@ function sincronizar(manual=false){
       if (/FAILED_PRECONDITION|ALREADY_EXISTS|ABORTED/.test(e.codigo)) programarSubida();
       otraCuenta = e.codigo==="OTRA";
       estadoNube = otraCuenta ? "" : errorNube(e);
-      if (e.codigo==="DOS" && !leerSesion()?.conflicto){ ponerSesion({ conflicto:true }); if (ruta.v==="hoy") pintar(); }
+      if (e.codigo==="DOS") ponerSesion({ conflicto:true });
       if (manual && estadoNube) avisar(estadoNube);
     } finally {
       sincronizando = null;
       if (otraCuenta) setTimeout(sincronizar);                       // ahora sí, con la cuenta nueva
       if (!estadoNube && leerSesion()?.pendiente) programarSubida();   // cambiaste algo mientras subía
       mostrarNube();
+      if (ruta.v==="hoy" && diaSel===hoy() && JSON.stringify(avisoNube())!==avisoPintado) pintar();
     }
   })();
 }
@@ -1212,7 +1205,7 @@ function errorNube(e){
   if (e.codigo==="RED") return "Sin conexión. Se subirá después.";
   if (e.codigo==="DOS") return "Hay datos distintos en la nube. Toca Sincronizar para elegir.";
   if (e.codigo==="DATOS") return "No se pudo leer la copia de la nube. No se modificó.";
-  if (e.codigo==="GRANDE") return "Tus datos ya no caben en la nube. Exporta un respaldo.";
+  if (e.codigo==="GRANDE") return "Tus datos ya no caben en la nube. Exporta una copia.";
   if (e.codigo==="ESPACIO") return "No hay espacio en el teléfono para bajar tus datos.";
   if (/INVALID_LOGIN_CREDENTIALS|EMAIL_NOT_FOUND|INVALID_PASSWORD|INVALID_EMAIL|MISSING_PASSWORD/.test(e.detalle)) return "Correo o contraseña incorrectos.";
   if (/TOO_MANY_ATTEMPTS/.test(e.detalle)) return "Demasiados intentos. Espera unos minutos.";
@@ -1235,6 +1228,21 @@ function textoNube(){
   if (!Number.isFinite(s.hora)) return "Aún sin subir.";
   const f = new Date(s.hora);
   return "Guardado: "+(clave(f)===hoy() ? "hoy" : corta(clave(f)))+", "+f.toLocaleTimeString("es",{ hour:"numeric", minute:"2-digit" })+".";
+}
+/* Tarjeta de Hoy: aparece SOLO si algo impide que tus datos se guarden en la
+   nube. Si todo va bien devuelve null y no ves nada. */
+let avisoPintado = null;
+function avisoNube(){
+  if (!nubeLista()) return null;
+  const s = leerSesion(), entrar = { accion:"tab", boton:"Entrar" };
+  if (!s) return { titulo:"Sin guardar en la nube", texto:"Entra con tu cuenta", ...entrar };
+  if (s.caducada) return { titulo:"Nube desconectada", texto:"Vuelve a entrar", ...entrar };
+  if (s.conflicto) return { titulo:"Datos distintos en la nube", texto:"No se está subiendo", accion:"sincronizar", boton:"Elegir" };
+  // Nunca ha logrado subir (por ejemplo, reglas sin publicar): se avisa de inmediato
+  if (!Number.isFinite(s.hora) && estadoNube) return { titulo:"Aún sin guardar en la nube", texto:"No se ha podido subir", accion:"sincronizar", boton:"Subir" };
+  if (s.pendiente && estadoNube && Number.isFinite(s.hora) && Date.now()-s.hora > 3*864e5)
+    return { titulo:"La nube está atrasada", texto:"Última copia: "+corta(clave(new Date(s.hora))), accion:"sincronizar", boton:"Subir" };
+  return null;
 }
 // Actualiza solo la línea de estado, sin redibujar la pantalla
 function mostrarNube(temporal){ const p = $("#estadoNube"); if (p) p.textContent = temporal || textoNube(); }
@@ -1266,7 +1274,7 @@ addEventListener("online", () => sincronizar());
 document.addEventListener("visibilitychange", () => { if (!document.hidden || leerSesion()?.pendiente) sincronizar(); });
 
 /* =====================================================================
-   11. AVISOS, DIÁLOGOS, RESPALDO E INSTALACIÓN
+   11. AVISOS, DIÁLOGOS, COPIA MANUAL E INSTALACIÓN
    ===================================================================== */
 let relojAviso, alDeshacer = null;
 function avisar(txt, boton, fn){
@@ -1326,9 +1334,8 @@ function idNuevo(n){
 
 async function exportar(){
   const nombre = "tracklainez-"+hoy()+".json";
-  const copia = { ...E, respaldo:hoy() };
-  const archivo = new File([JSON.stringify(copia,null,2)], nombre, { type:"application/json" });
-  const listo = () => { E.respaldo = hoy(); const ok = guardar(); pintar(); avisar(ok ? "Respaldo exportado" : "Respaldo exportado, pero la app sigue sin poder guardar"); };
+  const archivo = new File([JSON.stringify(E,null,2)], nombre, { type:"application/json" });
+  const listo = () => avisar("Copia exportada");
   // En celular: menú Compartir (Archivos, Drive, correo...). Si no existe, descarga normal.
   if (matchMedia("(pointer:coarse)").matches && navigator.canShare?.({ files:[archivo] })){
     try { await navigator.share({ files:[archivo] }); return listo(); }
@@ -1344,10 +1351,10 @@ async function importar(input){
   if (f.size>LIM.archivo) return avisar("El archivo es demasiado grande");
   let nuevo;
   try { nuevo = sanear(JSON.parse(await f.text())); }
-  catch { return avisar("Ese archivo no es un respaldo de Tracklainez"); }
+  catch { return avisar("Ese archivo no es una copia de Tracklainez"); }
   const pesos = Object.values(nuevo.registros).reduce((t,r) => t+Object.keys(r).length, 0);
-  if (await confirmar("Importar respaldo", `Trae ${plural(Object.keys(nuevo.dias).length,"día marcado","días marcados")} y ${plural(pesos,"registro","registros")} de peso. Reemplaza todo lo que tienes ahora.`, "Importar"))
-    conDeshacer("Respaldo importado", () => { E = nuevo; });
+  if (await confirmar("Importar copia", `Trae ${plural(Object.keys(nuevo.dias).length,"día marcado","días marcados")} y ${plural(pesos,"registro","registros")} de peso. Reemplaza todo lo que tienes ahora.`, "Importar"))
+    conDeshacer("Copia importada", () => { E = nuevo; });
 }
 
 /* MANIFEST para Android/Chrome. Se arma aquí porque necesita la dirección
@@ -1367,7 +1374,7 @@ function instalable(){
   const l = document.createElement("link"); l.rel = "manifest";
   l.href = URL.createObjectURL(new Blob([JSON.stringify(m)], { type:"application/manifest+json" }));
   document.head.append(l);
-  // OPCIONAL: si subes también sw.js junto a este archivo, la app abre sin internet
+  // sw.js va junto a este archivo y hace que la app abra sin internet
   if (isSecureContext) navigator.serviceWorker?.register("sw.js").catch(() => {});
 }
 
@@ -1454,7 +1461,7 @@ const ACCIONES = {
     clearTimeout(relojNube); sesionMem = null; localStorage.removeItem(CLAVE_NUBE); pase = null; estadoNube = ""; pintar();
   },
   async borrarTodo(){
-    if (await confirmar("¿Borrar todos tus registros?", "Se borran check-ins, rachas y pesos"+(leerSesion() ? ", también en la nube" : "")+". Exporta un respaldo antes si los quieres conservar.", "Borrar", true))
+    if (await confirmar("¿Borrar todos tus registros?", "Se borran check-ins, rachas y pesos"+(leerSesion() ? ", también en la nube" : "")+".", "Borrar", true))
       conDeshacer("Registros borrados", () => { E.dias = dic(); E.registros = dic(); });
   },
   deshacer(){ const f = alDeshacer; ocultarAviso(); f?.(); }
