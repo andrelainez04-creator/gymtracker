@@ -39,7 +39,7 @@
 <meta name="referrer" content="no-referrer">
 
 <!-- INSTALABLE · iOS lee estas etiquetas; Android usa el manifest (sección 11) -->
-<meta name="theme-color" content="#0d1716">
+<meta name="theme-color" content="#0b1413">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -66,14 +66,16 @@
 
 /* ===== Variables: cambia un color aquí y cambia en toda la app ===== */
 :root{
-  --fondo:#0d1716;      /* piso de goma, verde petróleo casi negro */
-  --panel:#15221f;      /* superficies */
-  --panel2:#1f302c;     /* controles sobre superficies */
-  --linea:#2c413c;
+  --fondo:#0b1413;      /* piso de goma, verde petróleo casi negro */
+  --panel:#13201d;      /* superficies */
+  --panel2:#1b2c28;     /* controles sobre superficies */
+  --linea:#273b36;
   --tiza:#f2efe4;       /* texto principal y botón principal */
   --gris:#a3b6b0;       /* texto secundario */
   --gym:#f4c430; --mma:#f4604d; --bjj:#5a9bff; --cal:#45c486;
   --mal:#ff8d7e;
+  --filo:rgba(242,239,228,.06);   /* borde casi invisible que separa superficies */
+  --vidrio:rgba(11,20,19,.86);    /* fondo translúcido de las barras fijas */
   --nav:68px;
   color-scheme:dark;
 }
@@ -104,12 +106,13 @@ h1:focus,#dlgT:focus{outline:none}
 
 /* ===== Estructura ===== */
 #vista{max-width:480px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 20px) 16px calc(var(--nav) + env(safe-area-inset-bottom) + 32px)}
-.panel{background:var(--panel);border-radius:20px;padding:16px}
-.bloque{margin-top:32px}
+.panel{background:var(--panel);border-radius:20px;padding:16px;border:1px solid var(--filo);box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
+.bloque{margin-top:40px}        /* aire entre secciones */
+.bloque>h2.mb-1{margin-bottom:8px}
 .bloque>h2,.h2{font-size:20px;font-weight:700;font-stretch:110%;letter-spacing:-.01em}
 
 /* ===== Navegación inferior ===== */
-#nav{position:fixed;inset:auto 0 0;z-index:20;background:var(--fondo);border-top:1px solid var(--linea);padding-bottom:env(safe-area-inset-bottom)}
+#nav{position:fixed;inset:auto 0 0;z-index:20;background:var(--vidrio);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-top:1px solid var(--linea);padding-bottom:env(safe-area-inset-bottom)}
 #nav>div{max-width:480px;margin:auto;display:grid;grid-template-columns:repeat(4,1fr);height:var(--nav)}
 #nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:13px;color:var(--gris);position:relative}
 #nav button::before{content:"";position:absolute;top:-1px;width:36px;height:4px;border-radius:0 0 4px 4px;background:var(--tiza);transform:scaleX(0);transition:transform .2s}
@@ -122,15 +125,15 @@ h1:focus,#dlgT:focus{outline:none}
 .btn svg{width:26px;height:26px;flex:none}
 .btn[hidden]{display:none}
 .btn:active{transform:scale(.97)}
-.btn.pri{background:var(--tiza);color:#0d1716;min-height:60px;font-size:18px;font-weight:750}
+.btn.pri{background:var(--tiza);color:#0b1413;min-height:60px;font-size:18px;font-weight:750}
 .btn.peligro{color:var(--mal)}
 .btn.lleno{width:100%}
 .ico{width:48px;height:48px;border-radius:14px;display:grid;place-items:center;background:var(--panel2);flex:none}
 .ico svg{width:22px;height:22px}
 
 /* Opciones tipo "elige una" */
-.op{min-height:48px;border-radius:12px;background:var(--panel2);padding:0 10px;font-weight:550;font-size:15px}
-.op[aria-pressed=true]{background:var(--c,var(--tiza));color:#0d1716;font-weight:750}
+.op{min-height:48px;border-radius:16px;background:var(--panel2);padding:0 10px;font-weight:550;font-size:15px}
+.op[aria-pressed=true]{background:var(--c,var(--tiza));color:#0b1413;font-weight:750}
 
 /* ===== Tira de la semana ===== */
 .tira{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px}
@@ -151,12 +154,13 @@ h1:focus,#dlgT:focus{outline:none}
 .barra::after{content:"";position:absolute;left:28px;width:13px;height:38px;border-radius:4px;background:linear-gradient(90deg,#c3ccc8,#7c8a85)}
 .disco{position:relative;z-index:1;width:36px;height:var(--h,140px);border-radius:9px;display:grid;place-items:center;font-size:13px;font-weight:800;font-stretch:125%;letter-spacing:.04em}
 .disco span{writing-mode:vertical-rl;transform:rotate(180deg)}
-.disco.si{background:linear-gradient(90deg,#0002,#0000 18% 82%,#0003),var(--c);color:#0d1716}
+.disco.si{background:linear-gradient(90deg,#0002,#0000 18% 82%,#0003),var(--c);color:#0b1413;box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -2px 0 rgba(0,0,0,.28),0 6px 14px rgba(0,0,0,.35)}
 .disco.falta{background:var(--fondo);border:2px dashed var(--c);color:var(--c)}
 .disco.no{background:var(--fondo);border:2px solid var(--linea);color:var(--gris)}
 .disco.entra{animation:entra .42s cubic-bezier(.2,.9,.25,1)}
 @keyframes entra{from{transform:translateX(280px)}}
-.conteo{position:absolute;right:16px;top:0;bottom:0;display:flex;flex-direction:column;justify-content:space-between;text-align:right;padding:10px 0 12px}
+/* El degradado tapa la barra detrás del número: se lee aun con 4 discos */
+.conteo{position:absolute;z-index:2;right:0;background:linear-gradient(90deg,transparent,var(--fondo) 32%);top:0;bottom:0;display:flex;flex-direction:column;justify-content:space-between;text-align:right;padding:10px 16px 12px 28px}
 
 /* Barra pequeña de cada día en Semana: vacía = descanso */
 .barrita{position:relative;width:104px;height:48px;display:flex;align-items:center;gap:3px;padding-left:20px;flex:none}
@@ -171,11 +175,16 @@ h1:focus,#dlgT:focus{outline:none}
 .sino{display:grid;grid-template-columns:64px 84px;gap:6px;flex:none}
 .sino button{min-height:56px;border-radius:14px;background:var(--panel2);font-weight:700;font-size:17px;transition:transform .12s}
 .sino button:active{transform:scale(.94)}
-.sino .s[aria-pressed=true]{background:var(--c);color:#0d1716}
-.sino .n[aria-pressed=true]{background:var(--gris);color:#0d1716}
+.sino .s[aria-pressed=true]{background:var(--c);color:#0b1413}
+.sino .n[aria-pressed=true]{background:var(--gris);color:#0b1413}
 
 /* Botones de hobby: se tocan solo si fuiste */
 .libre{padding:0 14px;box-shadow:inset 0 -3px var(--c)}
+
+/* Apagados: filo sutil. Encendidos: resplandor de su propio color */
+.sino button,.op.libre{border:1px solid var(--filo)}
+.sino button[aria-pressed=true],.op.libre[aria-pressed=true]{border-color:transparent}
+.sino .s[aria-pressed=true],.op.libre[aria-pressed=true]{box-shadow:0 0 18px color-mix(in srgb,var(--c) 32%,transparent)}
 
 /* ===== Cinta de la racha ===== */
 .cinta{position:relative;height:30px;border-radius:4px;overflow:hidden;background:repeating-linear-gradient(#0000 0 5px,#0003 5px 6px),var(--tela)}
@@ -188,14 +197,21 @@ h1:focus,#dlgT:focus{outline:none}
 .segs i{flex:1;height:5px;border-radius:3px;background:var(--linea);transition:height .2s,background .2s}
 .segs i.si{height:14px;background:var(--gym)}
 .pasos{display:grid;grid-template-columns:minmax(40px,48px) minmax(0,1fr) minmax(40px,48px);background:var(--panel2);border-radius:14px;overflow:hidden}
+/* El campo activo se marca en amarillo alrededor de todo el control */
+.pasos:focus-within{box-shadow:0 0 0 1.5px var(--gym)}
+.pasos input:focus-visible{outline:none}
+.pasos button:focus-visible{outline-offset:-3px}   /* con teclado: contorno completo, sin recortes */
+/* Último y récord, y la meta del día */
+.previo{background:rgba(11,20,19,.5);border-radius:14px;padding:10px 12px}
+.meta{background:rgba(244,196,48,.10);border-radius:10px;padding:8px 12px;border-left:3px solid var(--gym);font-weight:650}
 .pasos button{min-height:60px;font-size:26px;font-weight:500;line-height:1}
 .pasos button:active{background:var(--linea)}
 .pasos input{width:100%;min-width:0;text-align:center;background:none;border:0;border-radius:0;font-size:21px;font-weight:750;padding:0;height:60px}
 .pasos input::placeholder{color:#8da19b;opacity:1;font-weight:450}
 .pasos input[aria-invalid=true]{color:var(--mal)}
 .serie{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:8px}   /* el peso lleva más cifras que las reps */
-.marca{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:700;color:#0d1716;background:var(--gym);border-radius:7px;padding:2px 8px}
-.pie{position:fixed;inset:auto 0 0;z-index:20;background:var(--fondo);border-top:1px solid var(--linea);padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
+.marca{display:inline-flex;align-items:center;gap:6px;font-size:14px;font-weight:700;color:#0b1413;background:var(--gym);border-radius:7px;padding:2px 8px}
+.pie{position:fixed;inset:auto 0 0;z-index:20;background:var(--vidrio);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-top:1px solid var(--linea);padding:12px 16px calc(12px + env(safe-area-inset-bottom))}
 .pie>div{max-width:448px;margin:auto}
 
 /* ===== Calendario ===== */
@@ -207,15 +223,15 @@ h1:focus,#dlgT:focus{outline:none}
 .matriz th[scope=row]{text-align:left;width:74px;color:var(--tiza);font-weight:650}
 .matriz td{height:48px;text-align:center}
 .ficha{display:inline-grid;vertical-align:middle;place-items:center;width:32px;height:32px;border-radius:50%;box-shadow:inset 0 0 0 2px var(--linea);color:var(--gris)}
-.ficha.si{background:var(--c);box-shadow:none;color:#0d1716}
+.ficha.si{background:var(--c);box-shadow:none;color:#0b1413}
 .ficha svg{width:18px;height:18px}
 
 /* ===== Campos, diálogo y avisos ===== */
-.campo{min-height:52px;width:100%;border-radius:14px;background:var(--panel2);border:1px solid var(--linea);padding:0 14px;font-size:16px}
+.campo{min-height:52px;width:100%;border-radius:16px;background:var(--panel2);border:1px solid var(--linea);padding:0 14px;font-size:16px}
 select.campo{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' fill='none' stroke='%23a3b6b0' stroke-width='2'%3E%3Cpath d='M1 1l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 16px center;padding-right:42px}
 dialog{border:0;padding:20px;border-radius:22px;background:var(--panel);color:var(--tiza);width:min(440px,calc(100vw - 24px));max-height:80dvh;margin:auto auto calc(16px + env(safe-area-inset-bottom));overflow:auto}
 dialog::backdrop{background:#050a09cc}
-#aviso{position:fixed;z-index:40;left:50%;bottom:calc(var(--nav) + env(safe-area-inset-bottom) + 14px);transform:translate(-50%,30px);opacity:0;visibility:hidden;transition:.22s;width:min(448px,calc(100vw - 24px));background:var(--tiza);color:#0d1716;border-radius:14px;padding:6px 8px 6px 16px;display:flex;align-items:center;gap:10px;min-height:52px;font-weight:550}
+#aviso{position:fixed;z-index:40;left:50%;bottom:calc(var(--nav) + env(safe-area-inset-bottom) + 14px);transform:translate(-50%,30px);opacity:0;visibility:hidden;transition:.22s;width:min(448px,calc(100vw - 24px));background:var(--tiza);color:#0b1413;border-radius:14px;padding:6px 8px 6px 16px;display:flex;align-items:center;gap:10px;min-height:52px;font-weight:550}
 #aviso.ver{transform:translate(-50%,0);opacity:1;visibility:visible}
 #aviso button{margin-left:auto;min-height:44px;padding:0 14px;border-radius:10px;font-weight:800;text-decoration:underline;text-underline-offset:3px}
 details>summary{list-style:none;cursor:pointer;min-height:48px;display:flex;align-items:center;justify-content:center;font-weight:600;color:var(--gris)}
@@ -228,6 +244,7 @@ details>summary::-webkit-details-marker{display:none}
   input[type=date].campo{padding:0 8px;font-stretch:88%}
   .edicion-nombre{font-size:16px;padding:0 8px;font-stretch:88%} .form-nuevo{flex-direction:column}
   .tira,.mes{gap:0;margin-inline:-10px}
+  .conteo{padding-left:10px}
   .mini{gap:2px} .ficha{width:26px;height:26px}
   .sino{grid-template-columns:50px 62px} .fila{gap:10px}
   .edicion{flex-wrap:wrap} .edicion .pasos{flex-basis:100%}
@@ -687,8 +704,8 @@ const VISTAS = {
     const semana = E.planes[E.planes.length-1].semana, hoyI = diaSem(hoy());
     return `
     <h1 tabindex="-1" class="ancha" style="font-size:36px">Semana</h1>
-    <p class="gris mt-2 mb-4">Toca un día para cambiarlo. ${antesDeInicio(hoy()) ? "Tu plan empieza el "+corta(E.inicio)+"." : "Los cambios valen de hoy en adelante."}</p>
-    <div class="flex flex-col gap-2">
+    <p class="gris mt-2 mb-6">Toca un día para cambiarlo. ${antesDeInicio(hoy()) ? "Tu plan empieza el "+corta(E.inicio)+"." : "Los cambios valen de hoy en adelante."}</p>
+    <div class="flex flex-col gap-3">
     ${semana.map((d,i) => { const ab = abiertoSem===i, toca = tocaEn(d);
       return `<section class="panel" style="padding:0">
         <button class="w-full flex items-center gap-3 text-left" style="min-height:72px;padding:12px 16px" data-a="abrirDia" data-i="${i}" data-f="ab${i}" aria-expanded="${ab}">
@@ -748,7 +765,7 @@ const VISTAS = {
     const mesT = MESES[f.getMonth()];
     return `
     <h1 tabindex="-1" class="ancha" style="font-size:36px">Progreso</h1>
-    <section class="mt-5" aria-label="Calendario">
+    <section class="mt-6" aria-label="Calendario">
       <div class="grid grid-cols-2 gap-2 mb-3">${[["semana","Semana"],["mes","Mes"]].map(([v,t]) => `<button class="op" data-a="vistaCal" data-v="${v}" data-f="vc${v}" aria-pressed="${vistaCal===v}">${t}</button>`).join("")}</div>
       <div class="flex items-center justify-between mb-3">
         <button class="ico" data-a="moverCal" data-n="-1" data-f="cal-" aria-label="Anterior">${I.atras}</button>
@@ -873,11 +890,11 @@ function tarjetaEj(it,n,k){
       <span data-p="est" class="flex-none">${estadoEj(it,k)}</span>
     </button>
     ${ab ? `<div style="padding:0 12px 14px">
-      <div class="grid grid-cols-2 gap-3 px-1">
+      <div class="previo grid grid-cols-2 gap-3">
         <div><div class="gris text-sm">Último${ult ? ", "+corta(ult.k) : ""}</div><div class="num font-semibold text-lg leading-snug">${ult ? ult.series.filter(llena).map(serieTxt).join("<br>") : "Sin registro"}</div></div>
         <div><div class="gris text-sm">Récord${pr ? ", "+corta(pr.k) : ""}</div><div class="num font-semibold text-lg leading-snug">${pr ? serieTxt(pr) : "Sin registro"}</div></div>
       </div>
-      <p class="mt-3 mx-1 pl-3 font-semibold" style="border-left:4px solid var(--gym)">${metaDeHoy(ult)}</p>
+      <p class="meta mt-2">${metaDeHoy(ult)}</p>
       ${ult ? `<button class="btn lleno mt-3" data-a="copiarTodo" data-ej="${ej}" ${act.length ? "hidden" : ""}>Hice lo mismo que la última vez</button>` : ""}
       ${Array.from({ length:total }, (_,i) => { const s = act[i] || {}, a = ult?.series[i], id = ej+"|"+i;
         const paso = (campo,etq,val,ph) => `<div><div class="pasos"><button data-a="paso" data-ej="${ej}" data-i="${i}" data-c="${campo}" data-d="-1" aria-label="Bajar ${etq}, serie ${i+1}">−</button>
@@ -970,18 +987,24 @@ function dibujarGrafica(){
   grafica = new Chart(lienzo, {
     type:"line",
     data:{ datasets:[{ data:puntos, borderColor:"#f4c430", borderWidth:3, tension:0,
+      fill:true, backgroundColor:({ chart }) => {               // amarillo que se desvanece hacia abajo
+        const a = chart.chartArea; if (!a) return "transparent";
+        const g = chart.ctx.createLinearGradient(0,a.top,0,a.bottom);
+        g.addColorStop(0,"rgba(244,196,48,.22)"); g.addColorStop(1,"rgba(244,196,48,0)");
+        return g;
+      },
       pointRadius:puntos.map(p => p.s.k===pr.k ? 7 : puntos.length>40 ? 0 : 4), pointHoverRadius:8,
-      pointBackgroundColor:puntos.map(p => p.s.k===pr.k ? "#f2efe4" : "#f4c430"), pointBorderColor:"#0d1716", pointBorderWidth:2 }] },
+      pointBackgroundColor:puntos.map(p => p.s.k===pr.k ? "#f2efe4" : "#f4c430"), pointBorderColor:"#0b1413", pointBorderWidth:2 }] },
     options:{ responsive:true, maintainAspectRatio:false, animation:matchMedia("(prefers-reduced-motion:reduce)").matches ? false : { duration:350 },
       interaction:{ mode:"nearest", axis:"x", intersect:false },
       scales:{
         x:{ type:"linear", bounds:"data",
             // hasta 4 fechas repartidas por igual, para que no se encimen
             afterBuildTicks:eje => { const ini = Math.ceil(eje.min), n = Math.floor(eje.max)-ini, c = Math.min(3,n) || 1; eje.ticks = Array.from({ length:c+1 }, (_,i) => ({ value:ini+Math.round(n*i/c) })); },
-            min:una?puntos[0].x-3:undefined, max:una?puntos[0].x+3:undefined, grid:{ display:false }, border:{ color:"#2c413c" },
+            min:una?puntos[0].x-3:undefined, max:una?puntos[0].x+3:undefined, grid:{ display:false }, border:{ color:"#273b36" },
             ticks:{ color:gris, autoSkip:false, maxRotation:0, font:{ family:"Archivo", size:12 }, callback:v => corta(deDia(v)) } },
-        y:{ grace:"15%", grid:{ color:"#2c413c" }, border:{ display:false }, ticks:{ color:gris, maxTicksLimit:5, font:{ family:"Archivo", size:12 } } } },
-      plugins:{ legend:{ display:false }, tooltip:{ displayColors:false, backgroundColor:"#f2efe4", titleColor:"#0d1716", bodyColor:"#0d1716", padding:10,
+        y:{ grace:"15%", grid:{ color:"#273b36" }, border:{ display:false }, ticks:{ color:gris, maxTicksLimit:5, font:{ family:"Archivo", size:12 } } } },
+      plugins:{ legend:{ display:false }, tooltip:{ displayColors:false, backgroundColor:"#f2efe4", titleColor:"#0b1413", bodyColor:"#0b1413", padding:10,
         callbacks:{ title:t => corta(t[0].raw.s.k)+(t[0].raw.s.k===pr.k ? " (récord)" : ""), label:t => t.raw.s.series.filter(llena).map(serieTxt).join(" · ")+" "+E.unidad } } } }
   });
 }
@@ -1364,13 +1387,13 @@ function instalable(){
   const icono = lado => {                                 // dibuja el icono: 4 discos en una barra
     const c = document.createElement("canvas"); c.width = c.height = lado;
     const x = c.getContext("2d"), u = lado/100;
-    x.fillStyle = "#0d1716"; x.fillRect(0,0,lado,lado);
+    x.fillStyle = "#0b1413"; x.fillRect(0,0,lado,lado);
     x.fillStyle = "#c9d1cd"; x.fillRect(0,46*u,lado,8*u);
     [["#f4c430",22,56],["#f4604d",36.5,56],["#5a9bff",51,56],["#45c486",65.5,36]].forEach(([col,px,h]) => { x.fillStyle = col; x.beginPath(); x.roundRect(px*u,(50-h/2)*u,12*u,h*u,3*u); x.fill(); });
     return { src:c.toDataURL("image/png"), sizes:lado+"x"+lado, type:"image/png", purpose:"any" };
   };
   const base = location.origin+location.pathname;
-  const m = { name:"Tracklainez", short_name:"Tracklainez", lang:"es", id:base, start_url:base, scope:base.replace(/[^/]*$/,""), display:"standalone", orientation:"portrait", background_color:"#0d1716", theme_color:"#0d1716", icons:[icono(192),icono(512)] };
+  const m = { name:"Tracklainez", short_name:"Tracklainez", lang:"es", id:base, start_url:base, scope:base.replace(/[^/]*$/,""), display:"standalone", orientation:"portrait", background_color:"#0b1413", theme_color:"#0b1413", icons:[icono(192),icono(512)] };
   const l = document.createElement("link"); l.rel = "manifest";
   l.href = URL.createObjectURL(new Blob([JSON.stringify(m)], { type:"application/manifest+json" }));
   document.head.append(l);
