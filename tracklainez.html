@@ -17,7 +17,8 @@
   LA IDEA VISUAL
     - Cada actividad es un disco de barra olímpica (amarillo, rojo, azul,
       verde). Cumplir el día es "cargar la barra".
-    - La racha es una cinta de Jiu-Jitsu que sube de color y de grados.
+    - La constancia es una cinta de Jiu-Jitsu: cada mes cumplido da un
+      grado y cada 4 grados cambia de color.
 -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -226,6 +227,10 @@ h1:focus,#dlgT:focus{outline:none}
 .ficha.si{background:var(--c);box-shadow:none;color:#0b1413}
 .ficha svg{width:18px;height:18px}
 
+/* Rayado = día en pausa. No usa color para no confundirse con una actividad */
+.dia.pausa,.mes>button.pausa,.panel.pausa,.muestra.pausa{background-image:repeating-linear-gradient(135deg,transparent 0 6px,rgba(242,239,228,.10) 6px 8px)}
+.muestra{width:22px;height:22px;border-radius:6px;background-color:var(--panel);flex:none}
+
 /* ===== Campos, diálogo y avisos ===== */
 .campo{min-height:52px;width:100%;border-radius:16px;background:var(--panel2);border:1px solid var(--linea);padding:0 14px;font-size:16px}
 select.campo{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' fill='none' stroke='%23a3b6b0' stroke-width='2'%3E%3Cpath d='M1 1l6 6 6-6'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 16px center;padding-right:42px}
@@ -283,14 +288,23 @@ const ACT = {
 const RUTINAS = { UA:"Upper A", LA:"Lower A", UB:"Upper B", LB:"Lower B" };
 const MARCIAL = { none:"Ninguno", mma:"MMA", bjj:"Jiu-Jitsu", both:"Ambos" };
 
-// Cinta según los días de racha. "desde" = días necesarios.
+// Cintas en orden. Se sube una por cada 4 meses cumplidos (ver sección 4).
 const CINTAS = [
-  { desde:0,  nombre:"blanca", tela:"#e9e6da", punta:"#16181a" },
-  { desde:7,  nombre:"azul",   tela:"#2f62c9", punta:"#16181a" },
-  { desde:21, nombre:"morada", tela:"#7443ae", punta:"#16181a" },
-  { desde:45, nombre:"café",   tela:"#7d4b2a", punta:"#16181a" },
-  { desde:90, nombre:"negra",  tela:"#050606", punta:"#c42b2b" }
+  { nombre:"blanca", tela:"#e9e6da", punta:"#16181a" },
+  { nombre:"azul",   tela:"#2f62c9", punta:"#16181a" },
+  { nombre:"morada", tela:"#7443ae", punta:"#16181a" },
+  { nombre:"café",   tela:"#7d4b2a", punta:"#16181a" },
+  { nombre:"negra",  tela:"#050606", punta:"#c42b2b" }
 ];
+const GRADOS = 4;                        // meses cumplidos para cambiar de cinta
+const EXIGENCIA = 0.85;                  // parte de los días que pide un mes cumplido
+
+/* Días en que el descanso es necesario. "pausa" dice qué deja de contar:
+   enfermo detiene gym y comida; una lesión solo detiene el gym. */
+const PAUSAS = {
+  enfermo:{ nombre:"Enfermo",   detalle:"Gym y comida en pausa", pausa:["gym","cal"] },
+  lesion: { nombre:"Lesionado", detalle:"Solo el gym en pausa",  pausa:["gym"] }
+};
 
 const LB = 2.2046226218;                 // libras que hay en 1 kg
 const LIM = { kg:1000, reps:100, series:10, nombre:60, archivo:5*1024*1024 };
@@ -321,6 +335,7 @@ function estadoFabrica(){
   const d = (gym, ma="none") => ({ gym, ma });
   return {
     v:1, unidad:"kg", paso:{ kg:2.5, lb:5 }, metaReps:10,
+    pausa:null,            // enfermedad o lesión activa: { tipo, desde } (null = ninguna)
     unidos:true,           // los ejercicios duplicados ya se unieron (ver unirDuplicados)
     inicio:"2027-01-04",   // día en que arranca el plan (null = sin fecha)
     ejercicios, rutinas,
@@ -372,6 +387,7 @@ const I = {
   ajustes:svg('<path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.6"/><circle cx="8" cy="17" r="2.6"/>'),
   atras:svg('<path d="M15 5l-7 7 7 7"/>'), sig:svg('<path d="M9 5l7 7-7 7"/>'),
   sube:svg('<path d="M6 15l6-6 6 6"/>'), baja:svg('<path d="M6 9l6 6 6-6"/>'),
+  pausa:svg('<path d="M9 7v10M15 7v10"/>'),
   ok:svg('<path d="M5 12.5l4.5 4.5L19 7.5"/>'), x:svg('<path d="M6 6l12 12M18 6L6 18"/>'),
   basura:svg('<path d="M4 7h16M9 7V4h6v3M6.5 7l1 13h9l1-13"/>')
 };
@@ -416,6 +432,8 @@ function sanear(x){
               ejercicios:dic(), rutinas:dic(), planes:[], dias:dic(), registros:dic() };
   // Las copias viejas no traen fecha de inicio: se usa la de fábrica
   s.inicio = x.inicio===null || fechaValida(x.inicio) ? x.inicio : base.inicio;
+  const tipoPausa = p => typeof p==="string" && Object.hasOwn(PAUSAS,p);
+  s.pausa = obj(x.pausa) && tipoPausa(x.pausa.tipo) && fechaValida(x.pausa.desde) && x.pausa.desde<=tope ? { tipo:x.pausa.tipo, desde:x.pausa.desde } : null;
   for (const u of ["kg","lb"]) if (obj(x.paso) && num(x.paso[u],0.25,50)) s.paso[u] = x.paso[u];
   if (Number.isInteger(x.metaReps) && num(x.metaReps,1,50)) s.metaReps = x.metaReps;
 
@@ -442,6 +460,7 @@ function sanear(x){
     if (!fechaValida(k) || k>tope || !obj(x.dias[k])) continue;
     const d = {};
     for (const a in ACT) if (typeof x.dias[k][a]==="boolean") d[a] = x.dias[k][a];
+    if (x.dias[k].pausa==="no" || tipoPausa(x.dias[k].pausa)) d.pausa = x.dias[k].pausa;
     if (x.dias[k].auto===true && d.gym===true) d.auto = true;
     if (Object.keys(d).length) s.dias[k] = d;
   }
@@ -528,21 +547,31 @@ function editarPlan(cambio){
   cambio(p.semana);
 }
 
+/* PAUSAS. ¿Qué pausa tiene un día? Manda la marca de ese día ("no" = ese día
+   sí estabas bien); si no hay, cuenta la pausa activa, desde que empezó. */
+function pausaDe(k){
+  const p = E.dias[k]?.pausa;
+  if (p) return p==="no" ? null : p;
+  return E.pausa && k>=E.pausa.desde && k<=hoy() ? E.pausa.tipo : null;
+}
+const enPausa = (k,a) => !!PAUSAS[pausaDe(k)]?.pausa.includes(a);     // a = "gym" o "cal"
+
 /* RACHAS. Cada día vale: 1 = suma, 0 = no afecta, -1 = corta.
    - Gym: suma si fuiste. Los días sin gym en tu plan no cortan.
      MMA y Jiu-Jitsu no suman ni restan: son hobby.
    - Calorías: suma solo con "Sí".
+   - En pausa: un "Sí" suma, pero no hacerlo no corta.
    - Hoy sin marcar todavía no corta nada.
    - Los días antes de tu fecha de inicio no cuentan. */
 const valorDia = {
   gym(k){
     const g = E.dias[k]?.gym;
     if (g) return 1;
-    return (!planDe(k).gym || (k===hoy() && g===undefined)) ? 0 : -1;
+    return (!planDe(k).gym || enPausa(k,"gym") || (k===hoy() && g===undefined)) ? 0 : -1;
   },
   cal(k){
     const c = E.dias[k]?.cal;
-    return c ? 1 : (k===hoy() && c===undefined) ? 0 : -1;
+    return c ? 1 : (enPausa(k,"cal") || (k===hoy() && c===undefined)) ? 0 : -1;
   }
 };
 function racha(tipo){
@@ -555,11 +584,43 @@ function racha(tipo){
   }
   return { n, mejor };
 }
-// Todos empiezan en blanca y suben con los días de racha
-function cintaDe(n){
-  let i = 0; while (CINTAS[i+1] && n>=CINTAS[i+1].desde) i++;
-  const c = CINTAS[i], sig = CINTAS[i+1], tramo = sig ? sig.desde-c.desde : 150;
-  return { ...c, sig, grados:Math.min(4, Math.floor(5*(n-c.desde)/tramo)) };
+/* CINTAS. Miden constancia, no perfección, y van aparte de la racha.
+   Cada mes corre desde tu fecha de inicio (del 4 al 3, por ejemplo) y se
+   cumple con el 85 % de los días que tocaban. Un mes cumplido da un grado;
+   4 grados, la cinta siguiente. Un mes sin cumplir no quita nada. */
+function sumarMeses(k,n){
+  const f = fecha(k), a = f.getFullYear(), m = f.getMonth()+n;
+  return clave(new Date(a, m, Math.min(f.getDate(), new Date(a, m+1, 0).getDate()), 12));   // 31 ene + 1 mes = 28 feb
+}
+// Cuenta un tramo de días de "gym" o "cal"
+function contarMes(tipo, desde, hasta){
+  let tocaban = 0, cuentan = 0, hechos = 0, posibles = 0;
+  for (let k=desde; k<=hasta; k=sumar(k,1)){
+    const v = E.dias[k]?.[tipo], toca = tipo==="cal" || !!planDe(k).gym, pausa = enPausa(k,tipo);
+    if (toca) tocaban++;
+    if (pausa ? v : toca) cuentan++;                      // en pausa solo cuenta si aun así lo hiciste
+    if (v) hechos++;                                      // entrenar otro día también vale: repone el que faltó
+    else if (k>=hoy() && v===undefined && !pausa) posibles++;
+  }
+  return { tocaban, hechos, posibles, necesita:Math.ceil(EXIGENCIA*cuentan-1e-9),
+           enPausa: cuentan===0 || cuentan<tocaban/2 };   // más de medio mes en pausa: no se evalúa
+}
+// { cumplidos, actual }: meses ya cerrados que cumpliste, y cómo va el de hoy
+function meses(tipo){
+  const primera = Object.keys(E.dias).sort()[0], base = E.inicio || primera;
+  let cumplidos = 0;
+  if (base && base<=hoy()) for (let i=0; ; i++){
+    const desde = sumarMeses(base,i), sig = sumarMeses(base,i+1), hasta = sumar(sig,-1);
+    if (sig>hoy()) return { cumplidos, actual:{ ...contarMes(tipo,desde,hasta), sig } };
+    if (!primera || hasta<primera) continue;              // meses anteriores a tu primer registro
+    const m = contarMes(tipo,desde,hasta);
+    if (!m.enPausa && m.hechos>=m.necesita) cumplidos++;
+  }
+  return { cumplidos, actual:null };
+}
+function cintaDe(cumplidos){
+  const i = Math.min(CINTAS.length-1, Math.floor(cumplidos/GRADOS));
+  return { ...CINTAS[i], sig:CINTAS[i+1], grados:Math.min(GRADOS, cumplidos-i*GRADOS) };
 }
 
 // Sesiones con al menos una serie completa, de la más vieja a la más nueva
@@ -632,52 +693,57 @@ function pintar(nueva=false){
    ===================================================================== */
 const mini = k => { const d = E.dias[k] || {};
   return `<span class="mini" aria-hidden="true">${Object.keys(ACT).map(a => `<i class="${a} ${d[a]===true?"si":d[a]===false?"no":""}" style="--c:${ACT[a].color}"></i>`).join("")}</span>`; };
-const resumenDia = k => { const d = E.dias[k] || {}, l = Object.keys(ACT).filter(a => d[a]).map(a => ACT[a].nombre); return l.length ? l.join(", ") : "sin marcas"; };
+const resumenDia = k => { const d = E.dias[k] || {}, l = Object.keys(ACT).filter(a => d[a]).map(a => ACT[a].nombre); if (pausaDe(k)) l.push(PAUSAS[pausaDe(k)].nombre.toLowerCase()); return l.length ? l.join(", ") : "sin marcas"; };
 
 const VISTAS = {
   hoy(){
     const k = diaSel, esHoy = k===hoy(), f = fecha(k), plan = planDe(k), toca = tocaEn(plan), d = E.dias[k] || {};
     const lun = lunesDe(k), aviso = esHoy ? avisoNube() : null;
     avisoPintado = esHoy ? JSON.stringify(aviso) : null;
-    const enBarra = Object.keys(ACT).filter(a => a==="cal" || (a==="gym" && toca.includes(a)) || d[a]);
+    const enBarra = Object.keys(ACT).filter(a => d[a] || (!enPausa(k,a) && (a==="cal" || (a==="gym" && toca.includes(a)))));
     const metas = enBarra.filter(a => ACT[a].disciplina);     // solo esto cuenta para "2/2"
     // Antes de empezar: cuenta regresiva y los discos que tocarán el primer día
     const previo = antesDeInicio(k), espera = previo && !E.dias[k];
     if (espera) enBarra.splice(0, 9, ...(planDe(E.inicio).gym ? ["gym"] : []), "cal");
     const faltan = previo ? Math.round((fecha(E.inicio)-fecha(k))/864e5) : 0;
     const puestos = metas.filter(a => d[a]).length;
-    const otras = Object.keys(RUTINAS).filter(r => r!==plan.gym);
+    const pausa = PAUSAS[pausaDe(k)], activa = esHoy && !!E.pausa;      // activa = sigue hasta que digas que estás bien
+    const entrena = plan.gym && !enPausa(k,"gym") ? plan.gym : null;
+    const otras = Object.keys(RUTINAS).filter(r => r!==entrena);
     return `
     <header class="flex items-end justify-between gap-3">
       <div>
         <h1 tabindex="-1" class="ancha" style="font-size:clamp(34px,11vw,44px)">${DIAS[diaSem(k)]}</h1>
-        <p class="gris mt-2">${f.getDate()} de ${MESES[f.getMonth()]}, ${previo ? "empiezas el "+corta(E.inicio) : esc(planTxt(plan))}</p>
+        <p class="gris mt-2">${f.getDate()} de ${MESES[f.getMonth()]}, ${previo ? "empiezas el "+corta(E.inicio) : pausa ? pausa.nombre.toLowerCase() : esc(planTxt(plan))}</p>
       </div>
       ${esHoy ? "" : `<button class="btn" data-a="dia" data-k="${hoy()}">Ir a hoy</button>`}
     </header>
 
     <div class="tira mt-4" role="group" aria-label="Días de la semana">
       ${LETRA.map((l,i) => { const x = sumar(lun,i);
-        return `<button class="dia ${x===hoy()?"hoy":""}" data-a="dia" data-k="${x}" data-f="d${x}" aria-pressed="${x===k}" ${x>hoy()?"disabled":""} aria-label="${DIAS[i]} ${fecha(x).getDate()}: ${resumenDia(x)}">${l}${mini(x)}</button>`; }).join("")}
+        return `<button class="dia ${x===hoy()?"hoy":""} ${pausaDe(x)?"pausa":""}" data-a="dia" data-k="${x}" data-f="d${x}" aria-pressed="${x===k}" ${x>hoy()?"disabled":""} aria-label="${DIAS[i]} ${fecha(x).getDate()}: ${resumenDia(x)}">${l}${mini(x)}</button>`; }).join("")}
     </div>
 
     ${aviso ? `<div class="panel flex items-center gap-3 mt-4" style="padding:12px 12px 12px 16px">
       <div class="flex-1 min-w-0"><div class="font-semibold leading-tight">${aviso.titulo}</div><div class="gris text-sm leading-snug">${aviso.texto}</div></div>
       <button class="btn" data-a="${aviso.accion}" data-v="ajustes" data-f="nubeHoy">${aviso.boton}</button></div>` : ""}
-    <div class="barra" role="img" aria-label="${espera ? `${faltan===1 ? "Falta" : "Faltan"} ${plural(faltan,"día","días")} para empezar` : `${puestos} de ${metas.length} cumplidos`}">
+    ${pausa ? `<div class="panel pausa flex items-center gap-3 mt-4" style="padding:12px 12px 12px 16px">
+      <div class="flex-1 min-w-0"><div class="font-semibold leading-tight">${pausa.nombre} ${activa ? "desde "+(E.pausa.desde===k ? "hoy" : "el "+corta(E.pausa.desde)) : "este día"}</div><div class="gris text-sm leading-snug">${pausa.detalle}</div></div>
+      <button class="btn" data-a="finPausa" data-f="finPausa">${activa ? "Ya estoy bien" : "Quitar"}</button></div>` : ""}
+    <div class="barra" role="img" aria-label="${espera ? `${faltan===1 ? "Falta" : "Faltan"} ${plural(faltan,"día","días")} para empezar` : metas.length ? `${puestos} de ${metas.length} cumplidos` : "Día en pausa"}">
       ${enBarra.map(a => `<div class="disco ${d[a]===true?"si":d[a]===false?"no":"falta"} ${recien===a?"entra":""}" style="--c:${ACT[a].color};--h:${ACT[a].h}px"><span>${ACT[a].corto}</span></div>`).join("")}
-      <div class="conteo"><span class="ancha num" style="font-size:38px">${espera ? faltan : puestos+"/"+metas.length}</span>
-      <span class="gris text-sm">${espera ? (faltan===1 ? "día para empezar" : "días para empezar") : puestos===metas.length ? "barra completa" : "en la barra"}</span></div>
+      <div class="conteo"><span class="ancha num" style="font-size:38px">${espera ? faltan : metas.length ? puestos+"/"+metas.length : "Pausa"}</span>
+      <span class="gris text-sm">${espera ? (faltan===1 ? "día para empezar" : "días para empezar") : !metas.length ? (esHoy ? "hoy no cuenta" : "no cuenta") : puestos===metas.length ? "barra completa" : "en la barra"}</span></div>
     </div>
 
-    ${plan.gym ? `<button class="btn pri lleno" data-a="entrenar" data-r="${plan.gym}">${I.hoy} Entrenar ${RUTINAS[plan.gym]}</button>` : ""}
-    <details><summary>${plan.gym ? "Entrenar otra rutina" : "Entrenar una rutina"}</summary>
+    ${entrena ? `<button class="btn pri lleno" data-a="entrenar" data-r="${entrena}">${I.hoy} Entrenar ${RUTINAS[entrena]}</button>` : ""}
+    <details><summary>${entrena ? "Entrenar otra rutina" : "Entrenar una rutina"}</summary>
       <div class="grid grid-cols-2 gap-2 pb-2">${otras.map(r => `<button class="btn" data-a="entrenar" data-r="${r}">${RUTINAS[r]}</button>`).join("")}</div>
     </details>
 
     <section class="panel mt-2" aria-label="Check-in del día" style="padding-block:6px">
       ${Object.entries(ACT).filter(([,t]) => t.disciplina).map(([a,t]) => {
-        const sub = a==="cal" ? "¿Llegaste a tu meta?" : plan.gym ? "Toca "+RUTINAS[plan.gym] : previo ? "Antes de empezar" : "Hoy no toca";
+        const sub = enPausa(k,a) ? "En pausa" : a==="cal" ? "¿Llegaste a tu meta?" : plan.gym ? "Toca "+RUTINAS[plan.gym] : previo ? "Antes de empezar" : "Hoy no toca";
         return `<div class="fila" style="--c:${t.color}">
           <span class="canto" aria-hidden="true"></span>
           <div class="flex-1 min-w-0"><div class="font-bold text-lg leading-tight">${t.nombre}</div><div class="gris text-sm leading-snug">${esHoy ? sub : sub.replace("Toca ","Tocaba ").replace("Hoy no toca","No tocaba")}</div></div>
@@ -690,10 +756,14 @@ const VISTAS = {
         ${["mma","bjj"].map(a => `<button class="op libre" style="--c:${ACT[a].color}" data-a="check" data-c="${a}" data-v="1" data-f="s${a}" aria-pressed="${d[a]===true}" aria-label="Fui a ${ACT[a].nombre}">${ACT[a].nombre}</button>`).join("")}
       </div>
     </section>
+    ${pausa ? "" : `<details class="mt-2"><summary>${esHoy ? "Estoy enfermo o lesionado" : "Ese día estaba enfermo o lesionado"}</summary>
+      <div class="grid grid-cols-2 gap-2">${Object.entries(PAUSAS).map(([p,t]) => `<button class="btn flex-col" style="min-height:76px;gap:2px;padding:8px 10px" data-a="pausar" data-v="${p}" data-f="pau${p}">${t.nombre}<span class="gris text-sm font-normal leading-snug">${t.detalle}</span></button>`).join("")}</div>
+      <p class="gris text-sm mt-2">${esHoy ? `Queda activo hasta que toques "Ya estoy bien".` : "Solo marca este día."} No corta tus rachas ni cuenta para el grado.</p>
+    </details>`}
 
-    <section class="bloque"><h2>Rachas</h2>
+    <section class="bloque"><h2>Rachas y cintas</h2>
       ${cintaHTML("gym","de gym cumplidos","de gym cumplido")}${cintaHTML("cal","con calorías cumplidas")}
-      <p class="gris text-sm mt-4">${antesDeInicio(hoy()) ? "Empiezan a contar el "+corta(E.inicio)+". " : ""}Los días sin gym en tu plan no cortan la racha.</p>
+      <p class="gris text-sm mt-4">${antesDeInicio(hoy()) ? "Empiezan a contar el "+corta(E.inicio)+". " : ""}Un mes se cumple con el ${Math.round(EXIGENCIA*100)} % de tus días y da un grado. Con ${GRADOS} grados subes de cinta, y no se pierde si fallas.</p>
     </section>`;
   },
 
@@ -774,11 +844,12 @@ const VISTAS = {
       </div>
       ${semana ? `<table class="matriz"><thead><tr><th style="width:74px"><span class="oculto">Actividad</span></th>${LETRA.map((l,i) => `<th scope="col" aria-label="${DIAS[i]}" ${lista[i]===hoy()?'style="color:var(--tiza);font-weight:800"':""}>${l}<span class="num block">${fecha(lista[i]).getDate()}</span></th>`).join("")}</tr></thead>
         <tbody>${Object.entries(ACT).map(([a,t]) => `<tr style="--c:${t.color}"><th scope="row">${t.nombre}</th>${lista.map(k => { const v = E.dias[k]?.[a];
-          return `<td><span class="ficha ${v?"si":""}" role="img" aria-label="${v?"Sí":v===false?"No":"Sin marcar"}">${v?I.ok:v===false?I.x:""}</span></td>`; }).join("")}</tr>`).join("")}</tbody></table>`
+          return `<td><span class="ficha ${v?"si":""}" role="img" aria-label="${v?"Sí":enPausa(k,a)?"En pausa":v===false?"No":"Sin marcar"}">${v?I.ok:enPausa(k,a)?I.pausa:v===false?I.x:""}</span></td>`; }).join("")}</tr>`).join("")}</tbody></table>`
       : `<div class="mes">${LETRA.map(l => `<div class="gris text-sm text-center pb-1" aria-hidden="true">${l}</div>`).join("")}
         ${"<span></span>".repeat(diaSem(ini))}
-        ${lista.map(k => `<button class="${k===hoy()?"hoy":""}" data-a="verDia" data-k="${k}" ${k>hoy()?"disabled":""} aria-label="${corta(k)}: ${resumenDia(k)}"><span class="num">${fecha(k).getDate()}</span>${mini(k)}</button>`).join("")}</div>`}
+        ${lista.map(k => `<button class="${k===hoy()?"hoy":""} ${pausaDe(k)?"pausa":""}" data-a="verDia" data-k="${k}" ${k>hoy()?"disabled":""} aria-label="${corta(k)}: ${resumenDia(k)}"><span class="num">${fecha(k).getDate()}</span>${mini(k)}</button>`).join("")}</div>`}
       <div class="grid grid-cols-4 gap-2 mt-4">${Object.entries(ACT).map(([a,t]) => `<div class="flex items-center gap-2"><i style="width:7px;height:34px;border-radius:3px;background:${t.color};flex:none"></i><div><div class="ancha num" style="font-size:20px">${cuenta(a)}</div><div class="gris" style="font-size:13px">${t.nombre}</div></div></div>`).join("")}</div>
+      ${lista.some(pausaDe) ? `<p class="gris text-sm mt-3 flex items-center gap-2"><i class="muestra pausa" aria-hidden="true"></i>${plural(lista.filter(pausaDe).length,"día","días")} en pausa por enfermedad o lesión</p>` : ""}
       ${semana ? "" : `<p class="gris text-sm mt-3">Toca un día para corregirlo.</p>`}
     </section>
 
@@ -807,7 +878,7 @@ const VISTAS = {
     <section class="mt-6"><h2 class="h2 mb-3">Fecha de inicio</h2>
       <label class="oculto" for="inicio">Fecha de inicio</label>
       <input type="date" id="inicio" class="campo" style="min-width:0;appearance:none" data-cambio="inicio" data-f="inicio" value="${E.inicio||""}">
-      <p class="gris text-sm mt-2">Los días antes de esta fecha no cuentan para tus rachas.</p>
+      <p class="gris text-sm mt-2">Los días antes de esta fecha no cuentan. Tus meses para la cinta empiezan aquí.</p>
     </section>
     <section class="bloque"><h2 class="h2 mb-3">Peso y progresión</h2>
       <div class="grid grid-cols-2 gap-2">${["kg","lb"].map(u => `<button class="op" data-a="unidad" data-v="${u}" data-f="u${u}" aria-pressed="${E.unidad===u}">${u==="kg"?"Kilos (kg)":"Libras (lb)"}</button>`).join("")}</div>
@@ -865,11 +936,15 @@ document.addEventListener("toggle", e => { if (e.target.matches?.("[data-mas]"))
 
 /* --- Piezas reutilizables --- */
 function cintaHTML(tipo, texto, uno=texto){
-  const { n, mejor } = racha(tipo), c = cintaDe(n);
-  const falta = c.sig ? `${c.sig.desde-n===1 ? "Falta" : "Faltan"} ${c.sig.desde-n} para la cinta ${c.sig.nombre}` : "Es la cinta más alta";
-  return `<div class="mt-4"><div class="flex items-end gap-2 mb-2"><span class="ancha num" style="font-size:44px">${n}</span><span class="font-semibold pb-1">${n===1 ? "día "+uno : "días "+texto}</span></div>
+  const { n, mejor } = racha(tipo), { cumplidos, actual:m } = meses(tipo), c = cintaDe(cumplidos), faltan = GRADOS-c.grados;
+  const mes = !m ? "" : !m.tocaban ? "Este mes no tienes gym en tu plan." : m.enPausa ? "Este mes está en pausa: ni da grado ni lo quita."
+    : m.hechos>=m.necesita ? `Mes cumplido. El grado llega el ${corta(m.sig)}.`
+    : m.hechos+m.posibles<m.necesita ? `Este mes ya no da grado. El próximo empieza el ${corta(m.sig)}.`
+    : `Este mes: ${m.hechos} de ${plural(m.necesita,"día","días")} para tu grado.`;
+  const nivel = `Cinta ${c.nombre}${c.grados ? ", "+plural(c.grados,"grado","grados") : ""}. `+(c.sig ? `${faltan===1 ? "Falta 1 grado" : `Faltan ${faltan} grados`} para la ${c.sig.nombre}.` : "Es la más alta.");
+  return `<div class="mt-6"><div class="flex items-end gap-2 mb-2"><span class="ancha num" style="font-size:44px">${n}</span><span class="font-semibold pb-1 flex-1">${n===1 ? "día "+uno : "días "+texto}</span><span class="gris text-sm num pb-1" style="white-space:nowrap">Mejor: ${mejor}</span></div>
     <div class="cinta" style="--tela:${c.tela};--punta:${c.punta}" role="img" aria-label="Cinta ${c.nombre}, ${plural(c.grados,"grado","grados")}"><span class="punta">${"<i></i>".repeat(c.grados)}</span></div>
-    <p class="gris text-sm mt-2 num">${falta}. Tu mejor racha: ${mejor}.</p></div>`;
+    ${mes ? `<p class="text-sm mt-2 num font-semibold">${mes}</p>` : ""}<p class="gris text-sm mt-1 num">${nivel}</p></div>`;
 }
 
 // Series guardadas de un ejercicio en un día
@@ -1140,7 +1215,7 @@ function vacio(s){
   const quitarFecha = x => canon({ ...x, planes:x.planes.map(p => p.semana) });
   return quitarFecha(s)===quitarFecha(estadoFabrica());
 }
-const resumen = s => vacio(s) ? "la rutina de fábrica" : plural(Object.keys(s.dias).length,"día","días")+" y "+plural(Object.values(s.registros).reduce((t,r) => t+Object.keys(r).length,0),"registro de peso","registros de peso");
+const resumen = s => vacio(s) ? "la rutina de fábrica" : plural(Object.keys(s.dias).length,"día","días")+" y "+plural(Object.values(s.registros).reduce((t,r) => t+Object.keys(r).length,0),"registro de peso","registros de peso")+(s.pausa || Object.values(s.dias).some(d => PAUSAS[d.pausa]) ? ", con días en pausa" : "");
 
 // Pone en el teléfono lo que hay en la nube. preguntado = ofrecer Deshacer
 function usarNube(estado, version, preguntado){
@@ -1405,6 +1480,11 @@ function instalable(){
    12. EVENTOS: un solo escucha para toda la app
    Cada botón lleva data-a="accion"; aquí está qué hace cada una.
    ===================================================================== */
+// Quita la marca de pausa de un día (y el día, si queda vacío)
+function quitarMarca(k){
+  const d = E.dias[k]; if (!d) return;
+  delete d.pausa; if (!Object.keys(d).length) delete E.dias[k];
+}
 const ACCIONES = {
   tab:b => { if (b.dataset.v==="hoy") diaSel = hoy(); ir(b.dataset.v); },
   volver:b => volver(b.dataset.h),
@@ -1416,6 +1496,24 @@ const ACCIONES = {
     if (a==="gym") delete d.auto;
     if (!Object.keys(d).length) delete E.dias[diaSel];
     guardar(); pintar();
+  },
+  // Hoy: la pausa queda activa. Un día pasado: solo se marca ese día
+  pausar(b){
+    const k = diaSel, tipo = b.dataset.v; if (!Object.hasOwn(PAUSAS,tipo)) return;
+    conDeshacer(k===hoy() ? "Pausa activada" : "Día marcado", () => {
+      if (k===hoy()){ E.pausa = { tipo, desde:k }; quitarMarca(k); } else (E.dias[k] ??= {}).pausa = tipo;
+    });
+  },
+  finPausa(){
+    const k = diaSel;
+    conDeshacer(k===hoy() ? "Pausa terminada" : "Pausa quitada", () => {
+      if (k===hoy() && E.pausa){                          // los días que pasaste en pausa quedan marcados; hoy ya cuenta
+        const { tipo, desde } = E.pausa; E.pausa = null;
+        for (let x=desde; x<k; x=sumar(x,1)) if (E.dias[x]?.pausa==="no") quitarMarca(x); else (E.dias[x] ??= {}).pausa ??= tipo;
+      }
+      quitarMarca(k);
+      if (pausaDe(k)) (E.dias[k] ??= {}).pausa = "no";    // día suelto dentro de una pausa que sigue activa
+    });
   },
   entrenar:b => ir(`entreno/${b.dataset.r}/${diaSel}`, true),
   terminar(){
@@ -1485,7 +1583,7 @@ const ACCIONES = {
   },
   async borrarTodo(){
     if (await confirmar("¿Borrar todos tus registros?", "Se borran check-ins, rachas y pesos"+(leerSesion() ? ", también en la nube" : "")+".", "Borrar", true))
-      conDeshacer("Registros borrados", () => { E.dias = dic(); E.registros = dic(); });
+      conDeshacer("Registros borrados", () => { E.dias = dic(); E.registros = dic(); E.pausa = null; });
   },
   deshacer(){ const f = alDeshacer; ocultarAviso(); f?.(); }
 };
