@@ -5,7 +5,8 @@
   TRACKLAINEZ · tracker personal de gym, MMA, Jiu-Jitsu y calorías
   =====================================================================
   Un solo archivo: HTML + CSS + JavaScript puro. No hay servidor: tus
-  datos viven en el localStorage de TU navegador.
+  datos viven en el localStorage de TU navegador y, si configuras la nube
+  (sección 10b), también en tu proyecto privado de Firebase.
 
   MAPA DEL ARCHIVO
     1. <head>    metadatos, seguridad (CSP), librerías por CDN
@@ -26,15 +27,15 @@
 <!--
   SEGURIDAD · Content Security Policy
   Le dice al navegador qué tiene permitido hacer esta página:
-    connect-src 'none'  -> bloquea fetch, XHR y WebSocket: el código no puede
-                           mandar datos en segundo plano (sí podría navegar
-                           a otra página; por eso esc() es la defensa principal)
+    connect-src         -> el código solo puede hablar con 3 direcciones de
+                           Google: iniciar sesión, renovarla y Firestore.
+                           La defensa principal sigue siendo esc()
     script-src          -> solo este archivo y el CDN jsdelivr
     form-action/base-uri-> bloquea trucos clásicos de inyección
   Nota: 'unsafe-inline' es necesario porque todo el código va en un solo
   archivo. Por eso, además, TODO texto del usuario pasa por esc() (sección 2).
 -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; font-src https://cdn.jsdelivr.net; img-src data: blob:; manifest-src blob:; worker-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://cdn.jsdelivr.net; style-src 'unsafe-inline'; font-src https://cdn.jsdelivr.net; img-src data: blob:; manifest-src blob:; worker-src 'self'; connect-src https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="no-referrer">
 
 <!-- INSTALABLE · iOS lee estas etiquetas; Android usa el manifest (sección 11) -->
@@ -286,8 +287,8 @@ const dic = () => Object.create(null);
 function estadoFabrica(){
   const ejercicios = dic(), registros = dic(), dias = dic(), rutinas = dic();
   const nombres = {
-    "chest-fly-machine":"Chest fly machine", "lat-pull-down":"Lat pull down",
-    "t-bar-row-soporte":"T-bar row con soporte", "tricep-ext-overhead":"Tricep extension overhead",
+    "lat-pull-down":"Lat pull down",
+    "tricep-ext-overhead":"Tricep extension overhead",
     "preacher-curl":"Preacher curl", "lateral-raises":"Lateral raises",
     "rdl-smith":"RDLs en Smith", "hack-squat":"Hack squat", "leg-curl":"Leg curl",
     "leg-extension":"Leg extension", "ab-crunch":"Ab crunch",
@@ -296,13 +297,14 @@ function estadoFabrica(){
   for (const id in nombres) ejercicios[id] = nombres[id];
   const r = (...pares) => pares.map(([ej,series]) => ({ ej, series }));
   const pierna = () => r(["rdl-smith",2],["hack-squat",1],["leg-curl",2],["leg-extension",2],["ab-crunch",2]);
-  rutinas.UA = r(["chest-fly-machine",2],["lat-pull-down",2],["t-bar-row-soporte",2],["tricep-ext-overhead",2],["preacher-curl",2],["lateral-raises",2]);
+  rutinas.UA = r(["chest-fly",2],["lat-pull-down",2],["t-bar",2],["tricep-ext-overhead",2],["preacher-curl",2],["lateral-raises",2]);
   rutinas.LA = pierna();
   rutinas.UB = r(["chest-fly",2],["inclined-bench",2],["t-bar",2],["preacher-curl",2],["tricep-ext-overhead",2],["lateral-raises",2]);
   rutinas.LB = pierna();
   const d = (gym, ma="none") => ({ gym, ma });
   return {
     v:1, unidad:"kg", paso:{ kg:2.5, lb:5 }, metaReps:10, respaldo:null,
+    unidos:true,           // los ejercicios duplicados ya se unieron (ver unirDuplicados)
     inicio:"2027-01-04",   // día en que arranca el plan (null = sin fecha)
     ejercicios, rutinas,
     /* planes: cada cambio de semana guarda una versión con su fecha.
@@ -360,6 +362,31 @@ const I = {
 /* =====================================================================
    3. GUARDAR, CARGAR Y VALIDAR
    ===================================================================== */
+/* Las primeras versiones traían dos nombres para el mismo ejercicio. Esto
+   pasa rutinas y pesos del nombre viejo al nuevo, una sola vez: después
+   queda la marca "unidos". Trabaja sobre datos que sanear() ya revisó. */
+const DUPLICADOS = [["chest-fly-machine","Chest fly machine","chest-fly","Chest fly"], ["t-bar-row-soporte","T-bar row con soporte","t-bar","T-bar"]];
+function unirDuplicados(s){
+  for (const [viejo,nombreViejo,id,nombre] of DUPLICADOS){
+    // No existe, o renombraste cualquiera de los dos: se respeta y no se une
+    if (s.ejercicios[viejo]!==nombreViejo || (s.ejercicios[id] ?? nombre)!==nombre) continue;
+    // Si algún día no caben todas las series juntas, tampoco: nunca se pierde un peso
+    const a = s.registros[viejo] || {}, b = s.registros[id] || {};
+    if (Object.keys(a).some(k => a[k].length+(b[k]?.length || 0)>LIM.series)) continue;
+    s.ejercicios[id] ??= nombre;
+    delete s.ejercicios[viejo];
+    for (const r in s.rutinas){
+      const l = s.rutinas[r];
+      s.rutinas[r] = l.map(i => i.ej===viejo ? { ...i, ej:id } : i).filter((i,n,a) => a.findIndex(o => o.ej===i.ej)===n);
+    }
+    for (const k of Object.keys(s.registros[viejo] || {})){
+      const destino = s.registros[id] ??= dic();
+      destino[k] = [...(destino[k] || []), ...s.registros[viejo][k]];
+    }
+    delete s.registros[viejo];
+  }
+}
+
 /* sanear(): recibe datos de CUALQUIER origen (localStorage o un archivo
    importado) y construye un estado nuevo copiando solo lo que reconoce y
    es válido. Nunca se usa el objeto original. Lanza error si no es nuestro. */
@@ -368,7 +395,7 @@ function sanear(x){
   if (!obj(x) || x.v!==1 || !obj(x.ejercicios) || !obj(x.rutinas) || !Array.isArray(x.planes)) throw new Error("formato");
   const num = (n,min,max) => typeof n==="number" && Number.isFinite(n) && n>=min && n<=max;
   const base = estadoFabrica(), tope = sumar(hoy(),1);
-  const s = { v:1, unidad:x.unidad==="lb"?"lb":"kg", paso:{...base.paso}, metaReps:base.metaReps, respaldo:fechaValida(x.respaldo)?x.respaldo:null,
+  const s = { v:1, unidos:true, unidad:x.unidad==="lb"?"lb":"kg", paso:{...base.paso}, metaReps:base.metaReps, respaldo:fechaValida(x.respaldo)?x.respaldo:null,
               ejercicios:dic(), rutinas:dic(), planes:[], dias:dic(), registros:dic() };
   // Los respaldos viejos no traen fecha de inicio: se usa la de fábrica
   s.inicio = x.inicio===null || fechaValida(x.inicio) ? x.inicio : base.inicio;
@@ -412,6 +439,7 @@ function sanear(x){
       if (series.some(t => t.p!=null || t.r!=null)) (s.registros[id] ??= dic())[k] = series;
     }
   }
+  if (x.unidos!==true) unirDuplicados(s);
   return s;
 }
 
@@ -421,12 +449,13 @@ function cargar(){
   let crudo = null;
   try { crudo = localStorage.getItem(CLAVE); }
   catch { avisoInicio = "Este navegador no permite guardar datos. Revisa el modo privado."; }
-  if (!crudo) return estadoFabrica();
+  if (!crudo){ olvidarVersion(); return estadoFabrica(); }
   try { return sanear(JSON.parse(crudo)); }
   catch {
     // Datos dañados: se apartan en otra clave en vez de perderlos
     try { localStorage.setItem(CLAVE+":dañado", crudo); } catch {}
-    avisoInicio = "Tus datos estaban dañados. Importa tu último respaldo.";
+    olvidarVersion();                    // si hay nube, se recuperan de ahí
+    avisoInicio = leerSesion() ? "Tus datos estaban dañados. Se recuperan de la nube." : "Tus datos estaban dañados. Importa tu último respaldo.";
     return estadoFabrica();
   }
 }
@@ -436,8 +465,8 @@ const ERROR_GUARDAR = "No se pudo guardar. Exporta un respaldo ahora.";
    pendiente: así deshacer nunca borra algo que registraste después. */
 function guardar(){
   if (alDeshacer) ocultarAviso();
-  try { localStorage.setItem(CLAVE, JSON.stringify(E)); if (sinGuardar){ sinGuardar = false; ocultarAviso(); } return true; }
-  catch { sinGuardar = true; avisar(ERROR_GUARDAR); return false; }
+  try { localStorage.setItem(CLAVE, JSON.stringify(E)); if (sinGuardar){ sinGuardar = false; ocultarAviso(); } programarSubida(); return true; }
+  catch { sinGuardar = true; avisar(ERROR_GUARDAR); programarSubida(); return false; }   // la nube aún puede salvarlo
 }
 /* Ejecuta un cambio y ofrece "Deshacer" */
 function conDeshacer(mensaje, cambio){
@@ -480,6 +509,15 @@ function editarPlan(cambio){
   let p = E.planes[E.planes.length-1];
   if (p.desde<hoy()) E.planes.push(p = { desde:hoy(), semana:p.semana.map(d => ({...d})) });
   cambio(p.semana);
+}
+
+/* ¿Toca respaldar? Sí, si hay datos y pasaron 7 días o más desde el último
+   respaldo (o desde tu primer registro, si nunca has exportado). */
+function tocaRespaldo(){
+  const ses = leerSesion();              // con la nube al día no hace falta avisar
+  if (ses && !ses.caducada && ses.hora && Date.now()-ses.hora < 7*864e5) return false;
+  const fechas = [...Object.keys(E.dias), ...Object.values(E.registros).flatMap(r => Object.keys(r))].sort();
+  return fechas.length>0 && sumar(E.respaldo || fechas[0], 7)<=hoy();
 }
 
 /* RACHAS. Cada día vale: 1 = suma, 0 = no afecta, -1 = corta.
@@ -614,6 +652,13 @@ const VISTAS = {
         return `<button class="dia ${x===hoy()?"hoy":""}" data-a="dia" data-k="${x}" data-f="d${x}" aria-pressed="${x===k}" ${x>hoy()?"disabled":""} aria-label="${DIAS[i]} ${fecha(x).getDate()}: ${resumenDia(x)}">${l}${mini(x)}</button>`; }).join("")}
     </div>
 
+    ${esHoy && nubeLista() && leerSesion()?.caducada ? `<div class="panel flex items-center gap-3 mt-4" style="padding:12px 12px 12px 16px">
+      <div class="flex-1 min-w-0"><div class="font-semibold leading-tight">Nube desconectada</div><div class="gris text-sm leading-snug">Vuelve a entrar</div></div>
+      <button class="btn" data-a="tab" data-v="ajustes" data-f="reentrar">Entrar</button></div>` : esHoy && nubeLista() && leerSesion()?.conflicto ? `<div class="panel flex items-center gap-3 mt-4" style="padding:12px 12px 12px 16px">
+      <div class="flex-1 min-w-0"><div class="font-semibold leading-tight">Datos distintos en la nube</div><div class="gris text-sm leading-snug">No se está subiendo</div></div>
+      <button class="btn" data-a="sincronizar" data-f="elegir">Elegir</button></div>` : esHoy && tocaRespaldo() ? `<div class="panel flex items-center gap-3 mt-4" style="padding:12px 12px 12px 16px">
+      <div class="flex-1 min-w-0"><div class="font-semibold leading-tight">Toca respaldar</div><div class="gris text-sm leading-snug">${E.respaldo ? "Último: "+corta(E.respaldo) : "Aún no tienes respaldo"}</div></div>
+      <button class="btn" data-a="exportar" data-f="resp">Respaldar</button></div>` : ""}
     <div class="barra" role="img" aria-label="${espera ? `${faltan===1 ? "Falta" : "Faltan"} ${plural(faltan,"día","días")} para empezar` : `${puestos} de ${metas.length} cumplidos`}">
       ${enBarra.map(a => `<div class="disco ${d[a]===true?"si":d[a]===false?"no":"falta"} ${recien===a?"entra":""}" style="--c:${ACT[a].color};--h:${ACT[a].h}px"><span>${ACT[a].corto}</span></div>`).join("")}
       <div class="conteo"><span class="ancha num" style="font-size:38px">${espera ? faltan : puestos+"/"+metas.length}</span>
@@ -770,8 +815,9 @@ const VISTAS = {
     <section class="bloque"><h2 class="mb-3">Rutinas</h2>
       <div class="grid grid-cols-2 gap-2">${Object.entries(RUTINAS).map(([r,n]) => `<button class="btn flex-col" style="min-height:72px;gap:2px" data-a="rutina" data-r="${r}">${n}<span class="gris text-sm font-normal">${plural(E.rutinas[r].length,"ejercicio","ejercicios")}</span></button>`).join("")}</div>
     </section>
+    ${nubeHTML()}
     <section class="bloque"><h2 class="mb-1">Respaldo</h2>
-      <p class="gris text-sm mb-3">${E.respaldo ? "Último respaldo: "+corta(E.respaldo)+"." : "Todavía no has exportado un respaldo."} Tus datos solo existen en este navegador.</p>
+      <p class="gris text-sm mb-3">${E.respaldo ? "Último respaldo: "+corta(E.respaldo)+"." : "Todavía no has exportado un respaldo."}${leerSesion() ? "" : " Tus datos solo existen en este navegador."}</p>
       <div class="grid grid-cols-2 gap-2"><button class="btn" data-a="exportar">Exportar JSON</button><button class="btn" data-a="importar">Importar JSON</button></div>
       <input type="file" id="archivo" accept=".json,application/json" hidden data-cambio="archivo">
     </section>
@@ -951,6 +997,275 @@ function dibujarGrafica(){
 addEventListener("load", () => { if (ruta.v==="progreso" && !grafica) pintar(); });
 
 /* =====================================================================
+   10b. NUBE (Firebase): copia automática y privada
+   Cómo funciona:
+     1. Todo se guarda primero en el teléfono: la app sirve sin internet.
+     2. Unos segundos después de un cambio, se sube una copia a Firestore.
+     3. Al abrir la app, si la nube cambió desde otro equipo, se descarga.
+   Los datos de NUBE no son secretos: solo dicen QUÉ proyecto usar. Quien
+   protege tus registros son las reglas de Firestore (archivo
+   firestore.rules) y tu contraseña, que esta app nunca guarda.
+   ===================================================================== */
+const NUBE = { apiKey:"AIzaSyDIiMC_4-kLqtRiJ3mQFEL-VoX1qlVkorY", projectId:"tracklainez" };   // vacío = nube apagada
+const nubeLista = () => !!(NUBE.apiKey && NUBE.projectId);
+
+/* La sesión vive en otra clave, así nunca viaja en un respaldo exportado.
+   { correo, uid, refresh, version, pendiente, hora, copia, caducada, enviado, conflicto }
+     refresh   = permiso para renovar la sesión sin pedir la contraseña
+     version   = versión de la nube que ya tiene este teléfono
+     pendiente = hay cambios sin subir
+     enviado   = huella de lo último que se envió, llegara o no la respuesta */
+const CLAVE_NUBE = CLAVE+":nube";
+let sesionMem = null;                            // copia en memoria si el teléfono no tiene espacio
+function leerSesion(){
+  if (sesionMem) return sesionMem;
+  try { const s = JSON.parse(localStorage.getItem(CLAVE_NUBE)); return s && typeof s.uid==="string" && typeof s.refresh==="string" ? s : null; }
+  catch { return null; }
+}
+function escribirSesion(s){
+  try { localStorage.setItem(CLAVE_NUBE, JSON.stringify(s)); sesionMem = null; } catch { sesionMem = s; }
+}
+function ponerSesion(cambios){ const s = leerSesion(); if (s) escribirSesion({ ...s, ...cambios }); }
+/* Se llama después de cada espera: si mientras tanto saliste o entraste con
+   otra cuenta, se detiene todo para no mezclar los datos de las dos. */
+function mismaCuenta(uid){ if (leerSesion()?.uid!==uid) throw Object.assign(new Error("cuenta"), { codigo:"OTRA" }); }
+// Sin datos locales confiables: obliga a mirar la nube antes de subir algo
+function olvidarVersion(){ ponerSesion({ version:null, enviado:null, pendiente:false }); }
+
+let pase = null, paseHasta = 0;                  // permiso temporal (1 hora), solo en memoria
+let estadoNube = "", sincronizando = null, relojNube, conflictoVisto = false;
+
+// Llama a Google y devuelve el JSON; si falla, lanza un error con su código
+async function pedir(url, opciones){
+  let res;
+  try { res = await fetch(url, { ...opciones, cache:"no-store", referrerPolicy:"strict-origin", signal:AbortSignal.timeout(15000) }); }
+  catch { throw Object.assign(new Error("red"), { codigo:"RED" }); }
+  const cuerpo = await res.json().catch(() => null) || {};
+  if (!res.ok) throw Object.assign(new Error("nube"), { http:res.status, codigo:String(cuerpo.error?.status || ""), detalle:String(cuerpo.error?.message || "") });
+  return cuerpo;
+}
+// Respuesta "correcta" pero incompleta: no se confía en ella
+const raro = () => Object.assign(new Error("respuesta"), { codigo:"RESPUESTA" });
+async function entrar(correo, contrasena){
+  const x = await pedir("https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key="+encodeURIComponent(NUBE.apiKey),
+    { method:"POST", headers:{ "Content-Type":"application/json" }, body:JSON.stringify({ email:correo, password:contrasena, returnSecureToken:true }) });
+  if (!x.idToken || !x.refreshToken || !x.localId) throw raro();
+  pase = x.idToken; paseHasta = Date.now()+(x.expiresIn-120)*1000;
+  const antes = leerSesion(), misma = antes?.uid===x.localId;      // volver a entrar conserva lo pendiente
+  escribirSesion({ version:null, pendiente:false, ...(misma ? antes : {}), correo, uid:x.localId, refresh:x.refreshToken, caducada:false });
+}
+async function obtenerPase(){
+  if (pase && Date.now()<paseHasta) return pase;
+  const ses = leerSesion();
+  try {
+    const x = await pedir("https://securetoken.googleapis.com/v1/token?key="+encodeURIComponent(NUBE.apiKey),
+      { method:"POST", body:new URLSearchParams({ grant_type:"refresh_token", refresh_token:ses.refresh }) });
+    mismaCuenta(ses.uid);
+    if (!x.id_token || !x.refresh_token) throw raro();
+    pase = x.id_token; paseHasta = Date.now()+(x.expires_in-120)*1000;
+    ponerSesion({ refresh:x.refresh_token });
+    return pase;
+  } catch (e) {
+    mismaCuenta(ses.uid);
+    if (/TOKEN_EXPIRED|USER_DISABLED|USER_NOT_FOUND|INVALID_REFRESH_TOKEN/.test(e.detalle)) ponerSesion({ caducada:true });
+    throw e;
+  }
+}
+// Un documento por usuario; dentro, el mismo JSON que exporta la app
+async function documento(ruta, metodo="GET", datos, condicion="", repetir=true){
+  const p = await obtenerPase();
+  try { return await pedir(`https://firestore.googleapis.com/v1/projects/${encodeURIComponent(NUBE.projectId)}/databases/(default)/documents/respaldos/${ruta}${condicion}`,
+    { method:metodo, headers:{ Authorization:"Bearer "+p, ...(datos ? { "Content-Type":"application/json" } : {}) },
+      body: datos ? JSON.stringify({ fields:{ datos:{ stringValue:datos } } }) : undefined }); }
+  catch (e) {
+    if (e.http!==401 || !repetir) throw e;
+    pase = null;                                 // pase vencido antes de tiempo: pide otro y repite una vez
+    return documento(ruta, metodo, datos, condicion, false);
+  }
+}
+async function bajar(uid){
+  try { const d = await documento(encodeURIComponent(uid)); if (!d.updateTime) throw raro(); return { datos:d.fields?.datos?.stringValue ?? "", version:d.updateTime }; }
+  catch (e) { if (e.http===404 && e.codigo==="NOT_FOUND") return null; throw e; }
+}
+// Lo que hay ahora en el teléfono (o en pantalla, si no se pudo guardar)
+const actual = () => (!sinGuardar && localStorage.getItem(CLAVE)) || JSON.stringify(E);
+// Huella SHA-256: identifica un texto sin tener que guardarlo completo
+async function huella(txt){
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(txt));
+  return [...new Uint8Array(b)].map(n => n.toString(16).padStart(2,"0")).join("");
+}
+/* Sube los datos del teléfono. "version" es la que creemos que hay en la
+   nube: si otro equipo subió algo antes, Google lo rechaza y no se pisa. */
+async function subir(uid, version){
+  const datos = actual();
+  if (datos.length>890000) throw Object.assign(new Error("grande"), { codigo:"GRANDE" });
+  const enviado = await huella(datos);
+  mismaCuenta(uid); ponerSesion({ enviado });
+  const d = await documento(encodeURIComponent(uid), "PATCH", datos,
+    version ? "?currentDocument.updateTime="+encodeURIComponent(version) : "?currentDocument.exists=false");
+  mismaCuenta(uid);
+  if (!d.updateTime) throw raro();
+  // Si cambiaste algo mientras subía, queda pendiente otra vuelta
+  ponerSesion({ version:d.updateTime, pendiente:actual()!==datos, hora:Date.now(), conflicto:false });
+  // Una copia aparte por semana, por si algún día borras algo sin querer
+  const lun = lunesDe(hoy());
+  if (leerSesion()?.copia!==lun && !vacio(E)) try { await guardarCopia(uid, lun, datos); mismaCuenta(uid); ponerSesion({ copia:lun }); } catch {}
+}
+async function guardarCopia(uid, nombre, datos){
+  const d = await documento(encodeURIComponent(uid)+"/copias/"+nombre, "PATCH", datos);
+  if (!d.updateTime) throw raro();               // sin confirmación no se da por guardada
+}
+
+// Texto comparable: mismas claves en el mismo orden. Ignora la fecha del último respaldo
+const canon = s => JSON.stringify(s, (k,v) => k==="respaldo" ? undefined : v && typeof v==="object" && !Array.isArray(v) ? Object.fromEntries(Object.keys(v).sort().map(c => [c,v[c]])) : v);
+/* ¿Está como recién instalada? Sin registros y TAMBIÉN con rutinas, semana y
+   ajustes de fábrica: así un plan que ya armaste nunca se pisa sin preguntar. */
+function vacio(s){
+  if (Object.keys(s.dias).length || Object.keys(s.registros).length) return false;
+  const quitarFecha = x => canon({ ...x, planes:x.planes.map(p => p.semana) });
+  return quitarFecha(s)===quitarFecha(estadoFabrica());
+}
+const resumen = s => vacio(s) ? "la rutina de fábrica" : plural(Object.keys(s.dias).length,"día","días")+" y "+plural(Object.values(s.registros).reduce((t,r) => t+Object.keys(r).length,0),"registro de peso","registros de peso");
+
+// Pone en el teléfono lo que hay en la nube. preguntado = ofrecer Deshacer
+function usarNube(estado, version, preguntado){
+  const antes = JSON.stringify(E), versionAntes = leerSesion()?.version ?? null;
+  E = estado;
+  try { localStorage.setItem(CLAVE, JSON.stringify(E)); }
+  catch { E = sanear(JSON.parse(antes)); throw Object.assign(new Error("espacio"), { codigo:"ESPACIO" }); }
+  sinGuardar = false;
+  if (alDeshacer) ocultarAviso();
+  ponerSesion({ version, enviado:null, pendiente:false, hora:Date.now(), conflicto:false });   // la huella ya no aplica: estos datos no salieron de aquí
+  pintar();
+  if (preguntado) avisar("Ahora usas los datos de la nube", "Deshacer", () => {
+    // Se regresa al momento del conflicto: la nube no se toca hasta que elijas otra vez
+    ponerSesion({ version:versionAntes, enviado:null, conflicto:true });
+    E = sanear(JSON.parse(antes)); guardar(); pintar();
+  });
+}
+/* El corazón de la nube. Solo corre una a la vez.
+   manual = la pediste tú, así que muestra el resultado. */
+function sincronizar(manual=false){
+  if (!nubeLista() || !leerSesion() || leerSesion().caducada) return Promise.resolve();
+  if (sincronizando) return sincronizando;
+  clearTimeout(relojNube);
+  mostrarNube("Sincronizando");
+  let otraCuenta = false;
+  return sincronizando = (async () => {
+    try {
+      const { uid } = leerSesion(), nube = await bajar(uid);
+      const huellaNube = nube && await huella(nube.datos);
+      mismaCuenta(uid);
+      // De aquí a decidir no hay esperas: así no se escapa un toque tuyo
+      const ses = leerSesion();
+      const pendiente = ses.pendiente || sinGuardar;
+      // ¿La nube tiene justo lo último que envió este teléfono? Entonces sí
+      // llegó y solo se perdió la respuesta: no es un cambio de otro equipo
+      const mia = nube && (nube.version===ses.version || (ses.enviado && ses.enviado===huellaNube));
+      if (!nube) await subir(uid, null);                            // primera vez
+      else if (mia){
+        ponerSesion({ version:nube.version });
+        if (pendiente) await subir(uid, nube.version); else ponerSesion({ version:nube.version, hora:Date.now(), conflicto:false });
+      } else {                                                      // la nube cambió desde otro equipo
+        let otro; try { otro = sanear(JSON.parse(nube.datos)); } catch { throw Object.assign(new Error("datos"), { codigo:"DATOS" }); }
+        if (canon(sanear(JSON.parse(JSON.stringify(E))))===canon(otro)) ponerSesion({ version:nube.version, pendiente:sinGuardar, hora:Date.now(), conflicto:false });
+        else if (vacio(E) || (ses.version && !pendiente)) usarNube(otro, nube.version);
+        else if (vacio(otro)) await subir(uid, nube.version);
+        else await resolver(uid, nube, otro, manual);
+      }
+      estadoNube = "";
+      if (manual && !alDeshacer) avisar("Guardado en la nube");
+    } catch (e) {
+      // Otro equipo se adelantó justo ahora: se vuelve a intentar en un momento
+      if (/FAILED_PRECONDITION|ALREADY_EXISTS|ABORTED/.test(e.codigo)) programarSubida();
+      otraCuenta = e.codigo==="OTRA";
+      estadoNube = otraCuenta ? "" : errorNube(e);
+      if (e.codigo==="DOS" && !leerSesion()?.conflicto){ ponerSesion({ conflicto:true }); if (ruta.v==="hoy") pintar(); }
+      if (manual && estadoNube) avisar(estadoNube);
+    } finally {
+      sincronizando = null;
+      if (otraCuenta) setTimeout(sincronizar);                       // ahora sí, con la cuenta nueva
+      if (!estadoNube && leerSesion()?.pendiente) programarSubida();   // cambiaste algo mientras subía
+      mostrarNube();
+    }
+  })();
+}
+/* Teléfono y nube tienen cambios distintos: decides tú. Antes de reemplazar
+   algo, lo que NO elegiste se guarda como copia aparte en la nube. */
+async function resolver(uid, nube, otro, manual){
+  const dos = () => Object.assign(new Error("dos"), { codigo:"DOS" });
+  if ((conflictoVisto && !manual) || $("#dlg").open || document.activeElement?.matches("#vista input")) throw dos();
+  conflictoVisto = true;
+  const local = actual();
+  const que = await preguntar("¿Cuáles datos conservas?", `Este teléfono tiene ${resumen(E)}. La nube tiene ${resumen(otro)}. Lo que no elijas se guarda en una copia aparte.`, [["nube","La nube",""],["local","Este teléfono",""]], 600);
+  mismaCuenta(uid);
+  if (!que) throw dos();
+  if (actual()!==local) throw dos();                                // algo cambió mientras decidías: se vuelve a preguntar
+  const sello = Date.now();
+  await guardarCopia(uid, que==="nube" ? "telefono-"+sello : "nube-"+sello, que==="nube" ? local : nube.datos);
+  mismaCuenta(uid);
+  if (actual()!==local) throw dos();
+  if (que==="nube") usarNube(otro, nube.version, true); else await subir(uid, nube.version);
+}
+function errorNube(e){
+  if (leerSesion()?.caducada) return "Tu sesión terminó. Vuelve a entrar.";
+  if (e.codigo==="RED") return "Sin conexión. Se subirá después.";
+  if (e.codigo==="DOS") return "Hay datos distintos en la nube. Toca Sincronizar para elegir.";
+  if (e.codigo==="DATOS") return "No se pudo leer la copia de la nube. No se modificó.";
+  if (e.codigo==="GRANDE") return "Tus datos ya no caben en la nube. Exporta un respaldo.";
+  if (e.codigo==="ESPACIO") return "No hay espacio en el teléfono para bajar tus datos.";
+  if (/INVALID_LOGIN_CREDENTIALS|EMAIL_NOT_FOUND|INVALID_PASSWORD|INVALID_EMAIL|MISSING_PASSWORD/.test(e.detalle)) return "Correo o contraseña incorrectos.";
+  if (/TOO_MANY_ATTEMPTS/.test(e.detalle)) return "Demasiados intentos. Espera unos minutos.";
+  if (e.http===403) return "Firebase negó el acceso. Revisa las reglas.";
+  if (e.http===429) return "Se llegó al límite gratis de hoy. Se subirá después.";
+  return "La nube no respondió bien. Se intentará después.";
+}
+// Se llama en cada guardado: espera 3 segundos por si sigues escribiendo
+function programarSubida(){
+  if (!nubeLista() || !leerSesion()) return;
+  ponerSesion({ pendiente:true });
+  clearTimeout(relojNube); relojNube = setTimeout(sincronizar, 3000);
+  mostrarNube();
+}
+function textoNube(){
+  const s = leerSesion(); if (!s) return "";
+  if (s.caducada) return "Tu sesión terminó. Vuelve a entrar.";
+  if (estadoNube) return estadoNube;
+  if (s.pendiente) return "Cambios por subir.";
+  if (!Number.isFinite(s.hora)) return "Aún sin subir.";
+  const f = new Date(s.hora);
+  return "Guardado: "+(clave(f)===hoy() ? "hoy" : corta(clave(f)))+", "+f.toLocaleTimeString("es",{ hour:"numeric", minute:"2-digit" })+".";
+}
+// Actualiza solo la línea de estado, sin redibujar la pantalla
+function mostrarNube(temporal){ const p = $("#estadoNube"); if (p) p.textContent = temporal || textoNube(); }
+
+function nubeHTML(){
+  if (!nubeLista()) return "";
+  const s = leerSesion();
+  return `<section class="bloque"><h2 class="mb-1">Guardado en la nube</h2>
+    ${s ? `<p class="text-sm" style="overflow-wrap:anywhere">${esc(s.correo)}</p><p class="gris text-sm mb-3" id="estadoNube" role="status">${esc(textoNube())}</p>` : `<p class="gris text-sm mb-3">Entra una vez y tus registros se guardan solos.</p>`}
+    ${s && !s.caducada ? `<div class="grid grid-cols-2 gap-2"><button class="btn" data-a="sincronizar" data-f="sinc">Sincronizar</button><button class="btn" data-a="salirNube" data-f="salir">Salir</button></div>`
+    : `<form id="formNube" class="flex flex-col gap-2">
+        <label class="block text-sm">Correo<input class="campo mt-1" type="email" name="correo" autocomplete="username" autocapitalize="none" required value="${esc(s?.correo || "")}"></label>
+        <label class="block text-sm">Contraseña<input class="campo mt-1" type="password" name="contrasena" autocomplete="current-password" required></label>
+        <button class="btn lleno mt-2">Entrar</button></form>`}
+  </section>`;
+}
+document.addEventListener("submit", async e => {
+  if (e.target.id!=="formNube") return;
+  e.preventDefault();
+  const f = e.target, b = $("button",f); if (b.disabled) return;
+  b.disabled = true; b.textContent = "Entrando";
+  try {
+    await entrar(f.elements.correo.value.trim(), f.elements.contrasena.value);
+    estadoNube = ""; conflictoVisto = false; document.activeElement?.blur(); pintar(); await sincronizar(true);
+  } catch (x) { avisar(errorNube(x)); f.elements.contrasena.value = ""; b.disabled = false; b.textContent = "Entrar"; }
+});
+// Al recuperar internet o volver a la app, ponerse al día; al salir, subir lo pendiente
+addEventListener("online", () => sincronizar());
+document.addEventListener("visibilitychange", () => { if (!document.hidden || leerSesion()?.pendiente) sincronizar(); });
+
+/* =====================================================================
    11. AVISOS, DIÁLOGOS, RESPALDO E INSTALACIÓN
    ===================================================================== */
 let relojAviso, alDeshacer = null;
@@ -966,14 +1281,18 @@ function avisar(txt, boton, fn){
 const avisarExito = txt => avisar(sinGuardar ? ERROR_GUARDAR : txt);
 function ocultarAviso(){ clearTimeout(relojAviso); alDeshacer = null; $("#aviso").classList.remove("ver"); }
 // Pregunta antes de algo delicado. Devuelve una promesa: true / false.
-function confirmar(titulo, texto, boton, peligro){
+const confirmar = async (titulo, texto, boton, peligro) =>
+  await preguntar(titulo, texto, [["no","Cancelar",""],["si",boton,peligro ? "peligro" : "pri"]])==="si";
+// Versión general: devuelve el valor del botón tocado, o "" si se cerró
+function preguntar(titulo, texto, botones, espera=0){       // espera = ms en que ignora toques, si sale sin aviso
   const d = $("#dlg");
   d.innerHTML = `<h2 id="dlgT" class="h2" tabindex="-1" autofocus>${esc(titulo)}</h2><p class="gris mt-2">${esc(texto)}</p>
-    <div class="grid grid-cols-2 gap-2 mt-5"><button class="btn" value="no">Cancelar</button><button class="btn ${peligro?"peligro":"pri"}" style="min-height:52px" value="si">${esc(boton)}</button></div>`;
+    <div class="grid grid-cols-2 gap-2 mt-5">${botones.map(([v,b,c]) => `<button class="btn ${c}" style="min-height:52px" value="${v}">${esc(b)}</button>`).join("")}</div>`;
   d.returnValue = ""; d.showModal();
+  const desde = performance.now()+espera;
   return new Promise(ok => {
-    d.onclick = e => { const b = e.target.closest("button[value]"); if (b) d.close(b.value); };
-    d.onclose = () => { d.onclick = d.onclose = null; ok(d.returnValue==="si"); };
+    d.onclick = e => { const b = e.target.closest("button[value]"); if (b && performance.now()>=desde) d.close(b.value); };
+    d.onclose = () => { d.onclick = d.onclose = null; ok(d.returnValue); };
   });
 }
 // Diálogo para agregar un ejercicio nuevo o uno que ya existe
@@ -1129,8 +1448,13 @@ const ACCIONES = {
   borrarSes:b => conDeshacer("Sesión borrada", () => { delete E.registros[ejGraf][b.dataset.k]; marcarGymAuto(b.dataset.k); }),
   unidad:b => { E.unidad = b.dataset.v; guardar(); pintar(); },
   exportar, importar:() => $("#archivo").click(),
+  sincronizar:() => sincronizar(true),
+  async salirNube(){
+    if (!await confirmar("¿Salir de la nube?", (leerSesion()?.pendiente ? "Tienes cambios sin subir. " : "")+"Tus registros se quedan en este teléfono, pero ya no se guardarán en la nube.", "Salir")) return;
+    clearTimeout(relojNube); sesionMem = null; localStorage.removeItem(CLAVE_NUBE); pase = null; estadoNube = ""; pintar();
+  },
   async borrarTodo(){
-    if (await confirmar("¿Borrar todos tus registros?", "Se borran check-ins, rachas y pesos. Exporta un respaldo antes si los quieres conservar.", "Borrar", true))
+    if (await confirmar("¿Borrar todos tus registros?", "Se borran check-ins, rachas y pesos"+(leerSesion() ? ", también en la nube" : "")+". Exporta un respaldo antes si los quieres conservar.", "Borrar", true))
       conDeshacer("Registros borrados", () => { E.dias = dic(); E.registros = dic(); });
   },
   deshacer(){ const f = alDeshacer; ocultarAviso(); f?.(); }
@@ -1181,7 +1505,7 @@ document.addEventListener("focusout", e => {
 let inicioPrevio = null;                 // fecha que había al entrar al campo, por si hay que regresarla
 document.addEventListener("focusin", e => { if (e.target.dataset?.cambio==="inicio") inicioPrevio = E.inicio; });
 document.addEventListener("focusin", e => { if (e.target.dataset?.serie) e.target.select(); });
-document.addEventListener("keydown", e => { if (e.key==="Enter" && e.target.matches("#vista input")) e.target.blur(); });
+document.addEventListener("keydown", e => { if (e.key==="Enter" && e.target.matches("#vista input") && !e.target.form) e.target.blur(); });
 
 document.addEventListener("change", e => {
   const t = e.target, n = Number(String(t.value).trim().replace(",","."));
@@ -1230,6 +1554,7 @@ pintar();
 instalable();
 navigator.storage?.persist?.();          // pide al navegador no borrar los datos por falta de espacio
 if (avisoInicio) avisar(avisoInicio);
+sincronizar();                           // si la nube está activa, ponerse al día
 </script>
 </body>
 </html>
